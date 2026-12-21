@@ -31,6 +31,7 @@
     equip: () => gift("equip"),
     noel: () => gift("intro"),
     session: () => { atStage(2); render(); runSession(todaySession()); },
+    reps: () => { atStage(3); render(); runSession(todaySession()); const i = RUN.steps.findIndex((s) => s.b.ex === "pseudo"); if (i >= 0) { RUN.i = i; RUN.phase = "reps"; renderRunner(); } },
     express: () => { atStage(2); render(); runSession(expressSession()); },
     test: () => { atStage(2, { earlyTest: true }); render(); runSession(todaySession()); },
     tilt: () => { atStage(2, { settings: { sound: true, voice: true, sensor: "tilt" } }); render(); runSession(todaySession()); },

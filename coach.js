@@ -80,7 +80,7 @@ async function load() {
 const TRIES = [
   ["gift", "Cadeau complet", "rubans, papier, pompes, ouverture"], ["paper", "Papier à déchirer", ""], ["pushups", "5 pompes", "caméra ou nez"],
   ["open", "Ouverture de la boîte", ""], ["equip", "Photo du matériel", "vérifiée par Claude"], ["noel", "Joyeux Noël", "message et principe"],
-  ["session", "Séance guidée", "chrono, voix, sons"], ["express", "Séance express", "2 minutes"], ["test", "Test de palier", "chrono en 3 essais"],
+  ["session", "Séance guidée", "chrono, voix, sons"], ["reps", "Répétitions comptées", "caméra ou nez"], ["express", "Séance express", "2 minutes"], ["test", "Test de palier", "chrono, certifié si caméra"],
   ["tilt", "Capteur dos", "accéléromètre"], ["cam", "Caméra posture", "corrections à la voix"], ["photo", "Analyse photo", "Claude juge la posture"],
   ["badges", "Badges", "gains et galerie"], ["letter", "Messages", "Noël et mot du coach"], ["gallery", "Galerie photos", ""],
   ["vacation", "Mode vacances", ""], ["voice", "Sons et voix", "réglages"],
