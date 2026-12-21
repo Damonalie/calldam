@@ -46,6 +46,8 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body { margin: 0; height: 100%; }
+html { touch-action: manipulation; -webkit-text-size-adjust: 100%; }
+button, a, input, label { touch-action: manipulation; }
 body {
   background: radial-gradient(120% 70% at 50% 0%, var(--bg-2), var(--bg) 70%) fixed;
   color: var(--text);
@@ -564,3 +566,11 @@ a.btn { text-decoration: none; }
 .sim-row { display: flex; gap: 6px; margin-top: 4px; }
 .sim-row button { flex: 1; font: inherit; font-size: .8rem; padding: 8px 4px; border-radius: 10px; border: 1px solid rgba(255,255,255,.16); background: rgba(255,255,255,.08); color: inherit; }
 .sim-row button.warn { color: #ff9c8a; } .sim-row button.ghost { opacity: .8; }
+
+/* Caméra : bascule avant/arrière et témoin de détection */
+.cam-mirror.nomirror, .live-mirror.nomirror { transform: none; }
+.cam-wrap video.mirrored { transform: scaleX(-1); }
+.cam-box, .runner-fig.live { position: relative; }
+.cam-flip { position: absolute; z-index: 3; top: 8px; right: 8px; width: 42px; height: 42px; border-radius: 50%; border: 0; padding: 0; background: rgba(20, 14, 40, .6); color: #fff; font-size: 1.2rem; display: flex; align-items: center; justify-content: center; backdrop-filter: blur(4px); }
+.det-dot { position: absolute; z-index: 3; top: 20px; left: 14px; width: 12px; height: 12px; border-radius: 50%; background: #ff8a7a; box-shadow: 0 0 0 3px rgba(0,0,0,.35); transition: background .2s; }
+.det-dot.on { background: #6fe0a0; box-shadow: 0 0 0 3px rgba(0,0,0,.35), 0 0 10px #6fe0a0; }

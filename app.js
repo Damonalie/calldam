@@ -423,6 +423,17 @@ function bell(midi, at = 0, dur = 0.5, vol = 0.22) {
   } catch {}
 }
 const seq = (notes, step = 0.1, dur = 0.5, vol = 0.22) => notes.forEach((n, i) => bell(n, i * step, dur, vol));
+// Android/Chrome n'autorise le son qu'après un vrai geste (relâcher le doigt, clic) : on débloque à chaque geste
+["pointerup", "touchend", "click", "keydown"].forEach((ev) => document.addEventListener(ev, () => {
+  try { if (!audioCtx || audioCtx.state !== "running") ctx(); } catch {}
+}, { capture: true, passive: true }));
+
+// Caméra choisie (avant par défaut pour se voir) et bouton pour basculer
+const camFacing = () => state.settings.facing || "user";
+function flipFacing() { state.settings.facing = camFacing() === "user" ? "environment" : "user"; save(); return state.settings.facing; }
+const camTools = () => `<button class="cam-flip" type="button" aria-label="Changer de caméra">${icon("flip")}</button><span class="det-dot" title="Détection"></span>`;
+function detMark(root, on) { const d = root && root.querySelector(".det-dot"); if (d) d.classList.toggle("on", !!on); }
+
 const sfx = {
   unlock() { try { ctx(); } catch {} },
   tick(n) { bell(76 + (3 - n) * 2, 0, 0.18, 0.14); },
@@ -1333,7 +1344,7 @@ function endSession(feeling, repeat) {
 let P = null;
 
 function openPhoto(milestone) {
-  P = { milestone, stream: null, facing: "environment", url: null };
+  P = { milestone, stream: null, facing: camFacing(), url: null };
   renderPhotoIntro();
 }
 function closePhoto() {
@@ -1384,7 +1395,7 @@ async function renderCamera() {
     </div>`);
   bindPhotoHead();
   $("#btn-back").onclick = () => { stopCamera(); renderPhotoIntro(); };
-  $("#btn-flip").onclick = async () => { P.facing = P.facing === "environment" ? "user" : "environment"; await startCamera(); };
+  $("#btn-flip").onclick = async () => { P.facing = flipFacing(); await startCamera(); };
   $("#btn-shoot").onclick = shootWithTimer;
   await startCamera();
 }
@@ -1393,6 +1404,7 @@ async function startCamera() {
   try {
     P.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: P.facing, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
     const v = $("#vid");
+    if (v) v.classList.toggle("mirrored", P.facing === "user");
     if (v) { v.srcObject = P.stream; await v.play().catch(() => {}); }
   } catch {
     toast("Caméra indisponible. Choisis plutôt une photo.");

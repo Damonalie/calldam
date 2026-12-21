@@ -142,7 +142,8 @@ function noelSetup() {
   NOEL.btn.onclick = (e) => { e.stopPropagation(); noelPlay(!NOEL.on); };
   // Le navigateur n'autorise le son qu'après un premier geste
   const start = () => { if (gst().music !== false && !NOEL.on) noelPlay(true); };
-  GIFT.addEventListener("pointerdown", start, { once: true, capture: true });
+  const once = () => { start(); ["pointerup", "click"].forEach((ev) => GIFT.removeEventListener(ev, once, true)); };
+  ["pointerup", "click"].forEach((ev) => GIFT.addEventListener(ev, once, true));
 }
 function noelTeardown() {
   clearTimeout(NOEL.timer);
@@ -212,6 +213,7 @@ function drawCountdown() {
   GIFT.hidden = false;
   if (!GIFT.dataset.snow) makeSnow();
   lockSetup();
+  noelSetup();
   const forced = new URLSearchParams(location.search).get("try") === "countdown";
   const target = forced ? Date.now() + ((26 * 60 + 13) * 60 + 7) * 1000 : new Date(CONFIG.unlockAt).getTime();
   const now = Date.now();
@@ -515,11 +517,8 @@ function showResist() {
   box.classList.add("small");
   box.onclick = null;
   $("#g-resist").innerHTML = `
-    <button class="btn" id="g-cam">${icon("camera")} Me filmer, ça compte tout seul</button>
-    <p class="g-note">Pose le téléphone debout, à 2 m, de profil : tout ton corps doit être visible.</p>
-    <button class="btn secondary" id="g-nose">${icon("nose")} Plutôt le nez sur l'écran</button>
-    <p class="g-note">Téléphone au sol sous ton visage : à chaque pompe, touche l'écran avec le nez.</p>`;
-  $("#g-cam").onclick = () => pushupCamera();
+    <button class="btn" id="g-nose">${icon("nose")} C'est parti</button>
+    <p class="g-note">Pose le téléphone au sol sous ton visage : à chaque pompe, touche l'écran avec le nez.</p>`;
   $("#g-nose").onclick = () => pushupNose();
 }
 
@@ -556,27 +555,33 @@ function pushupNose() {
   $("#g-tap").addEventListener("pointerdown", (e) => {
     e.preventDefault();
     const now = Date.now();
-    if (now - lastTap < 700 || n >= 5) return;
+    if (now - lastTap < 450 || n >= 5) return;
     lastTap = now;
     n++;
     e.currentTarget.classList.remove("hit"); void e.currentTarget.offsetWidth; e.currentTarget.classList.add("hit");
     repDone(n);
-  });
+    // Filet de sécurité : si la boîte n'est pas ouverte 2,5 s après la 5e pompe, un bouton apparaît
+    if (n >= 5) setTimeout(() => {
+      const t = $("#g-tap", GIFT);
+      if (t && gst().step === "box") { t.innerHTML = "<span>Ouvrir la boîte</span>"; t.onclick = () => { giftClean(); giftStep("open"); }; }
+    }, 2500);
+  }, { passive: false });
 }
 
 async function pushupCamera() {
-  pushFrame(`<div class="cam-box"><div class="cam-mirror"><video playsinline muted autoplay></video><canvas></canvas></div>
+  pushFrame(`<div class="cam-box"><div class="cam-mirror${camFacing() === "user" ? "" : " nomirror"}"><video playsinline muted autoplay></video><canvas></canvas></div>${camTools()}
       <div class="cam-hud"><div id="g-count" class="g-count">0</div></div></div>
       <p class="g-note center" id="g-status">Autorise la caméra…</p>`,
     `<div class="g-dots big">${"<span></span>".repeat(5)}</div>${MINI_BOX}
       <button class="btn ghost light" id="g-to-nose">Ça ne compte pas ? Mode nez</button>`);
   $("#g-to-nose").onclick = () => { giftClean(); pushupNose(); };
+  $(".cam-flip", GIFT).onclick = (e) => { e.stopPropagation(); flipFacing(); giftClean(); pushupCamera(); };
   const status = (t) => { const s = $("#g-status", GIFT); if (s) s.textContent = t; };
   const video = $("video", GIFT), cv = $(".cam-box canvas", GIFT), g = cv.getContext("2d");
   let stream = null, raf = 0, alive = true;
   giftCleanup.push(() => { alive = false; cancelAnimationFrame(raf); if (stream) stream.getTracks().forEach((t) => t.stop()); });
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } }, audio: false });
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: camFacing(), width: { ideal: 640 }, height: { ideal: 480 } }, audio: false });
     if (!alive) { stream.getTracks().forEach((t) => t.stop()); return; }
     video.srcObject = stream;
     await video.play().catch(() => {});
@@ -615,6 +620,7 @@ async function pushupCamera() {
     try { res = model.detectForVideo(video, performance.now()); } catch { return; }
     g.clearRect(0, 0, W, H);
     const L = res && res.landmarks && res.landmarks[0];
+    detMark($(".cam-box", GIFT), L);
     if (!L) {
       if (Date.now() - seen > 4000) status("Je ne te vois pas : recule le téléphone pour que tout ton corps soit dans l'image.");
       return;

@@ -172,7 +172,8 @@ async function camRun(ex) {
     SENS.video.playsInline = true; SENS.video.muted = true; SENS.video.autoplay = true;
     SENS.canvas = document.createElement("canvas");
   }
-  fig.innerHTML = `<div class="live-mirror"></div><div class="live-cue" id="live-cue">${SENS.cue || ""}</div>`;
+  fig.innerHTML = `<div class="live-mirror${camFacing() === "user" ? "" : " nomirror"}"></div><div class="live-cue" id="live-cue">${SENS.cue || ""}</div>${camTools()}`;
+  $(".cam-flip", fig).onclick = (e) => { e.stopPropagation(); flipFacing(); cancelAnimationFrame(SENS.raf); if (SENS.stream) SENS.stream.getTracks().forEach((t) => t.stop()); SENS.stream = null; camRun(ex); };
   $(".live-mirror", fig).append(SENS.video, SENS.canvas);
   if (SENS.video.srcObject && SENS.video.paused) SENS.video.play().catch(() => {});
   SENS.ex = ex;
@@ -181,7 +182,7 @@ async function camRun(ex) {
   if (SENS.stream || SENS.loading) return;
   SENS.loading = true;
   try {
-    SENS.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } }, audio: false });
+    SENS.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: camFacing(), width: { ideal: 640 }, height: { ideal: 480 } }, audio: false });
     SENS.video.srcObject = SENS.stream;
     await SENS.video.play().catch(() => {});
     SENS.model = await loadPose((t) => cue(t));
@@ -257,6 +258,7 @@ function camLoop(cue) {
     try { res = SENS.model.detectForVideo(v, performance.now()); } catch { return; }
     g.clearRect(0, 0, W, H);
     const L = res && res.landmarks && res.landmarks[0];
+    detMark($("#overlay .runner-fig"), L);
     if (RUN.phase === "reps") {
       if (!L) { cue("Je ne te vois pas", "ko"); return; }
       const t = repCam(L, W, H);

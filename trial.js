@@ -68,14 +68,16 @@ function simPanel(flag) {
 
   // Fait la séance du jour sans passer par l'écran guidé
   const doSession = (feeling) => {
-    if (!state.startedAt || doneToday() || finished()) return false;
+    ensureStarted();
+    if (doneToday() || finished()) return false;
     const s = todaySession();
     if (s.type === "T") return doTest(true, feeling);
     completeSession(s, { feeling });
     return true;
   };
   const doTest = (pass, feeling = "ok") => {
-    if (!state.startedAt || finished()) return false;
+    ensureStarted();
+    if (finished()) return false;
     let s = todaySession();
     if (s.type !== "T") s = sessionAt(state.pos, { early: true });
     const results = {};
@@ -83,6 +85,14 @@ function simPanel(flag) {
     for (const [ex, v] of Object.entries(results)) state.records[ex] = Math.max(state.records[ex] || 0, v);
     completeSession(s, { feeling, results });
     return true;
+  };
+  // Les boutons qui font avancer le programme considèrent le cadeau comme déjà ouvert
+  const ensureStarted = () => {
+    if (state.startedAt) return;
+    state.startedAt = new Date().toISOString();
+    state.gift = { ...state.gift, step: "done" };
+    save();
+    if (typeof giftHide === "function") giftHide();
   };
   const nextDay = (n = 1) => { const d = new Date(Date.now() + n * DAY); d.setHours(18, 0, 0, 0); setNow(d.getTime()); };
   const preXmas = (iso) => { localStorage.removeItem("calldam.sim"); setNow(new Date(iso).getTime()); reload(); };
@@ -114,14 +124,14 @@ function simPanel(flag) {
     const a = e.target.closest("button")?.dataset.a;
     if (!a) return;
     if (["easy", "ok", "hard"].includes(a)) {
-      if (!doSession(a)) { toast(!state.startedAt ? "Ouvre d'abord le cadeau" : "Séance déjà faite aujourd'hui"); return; }
+      if (!doSession(a)) { toast(finished() ? "Programme terminé" : "Séance déjà faite aujourd'hui"); return; }
       render(); draw(); toast("Séance notée"); return;
     }
     if (a === "pass" || a === "fail") {
-      if (!doTest(a === "pass")) { toast("Ouvre d'abord le cadeau"); return; }
+      if (!doTest(a === "pass")) { toast("Programme terminé"); return; }
       render(); draw(); toast(a === "pass" ? "Test réussi" : "Test raté"); return;
     }
-    if (a === "d1") { nextDay(1); reload(); }
+    if (a === "d1") { ensureStarted(); nextDay(1); reload(); }
     if (a === "w1") { for (let i = 0; i < 7; i++) { doSession("ok"); nextDay(1); } save(); reload(); }
     if (a === "x23") preXmas("2026-12-23T09:00:00+01:00");
     if (a === "x24") preXmas("2026-12-24T18:00:00+01:00");
