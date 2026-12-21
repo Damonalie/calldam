@@ -8,6 +8,6 @@ const CONFIG = {
   // Prénom affiché et petit mot de Noël sur l'écran d'accueil.
   name: "Damien",
   giftMessage:
-    "Joyeux Noël ! Les parallettes, c'est le matériel. Ici, c'est le programme : 5 minutes par jour, au réveil ou avant de dormir, pendant 10 semaines. Objectif : le tuck planche. Je compte sur toi.",
+    "Joyeux Noël ! Les parallettes, c'est le matériel. Ici, c'est le programme : 5 minutes par jour, au réveil ou avant de dormir. D'abord le tuck planche, et un jour la full planche. Je compte sur toi.",
   giftFrom: "Thibaut",
 };

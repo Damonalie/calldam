@@ -14,6 +14,12 @@ const POSES = {
   tuckAssist: { par: true,  head: [124, 63], lines: [[[112,64],[80,62],[98,80],[84,108]], [[100,91],[112,64]]] },
   tuck:       { par: true,  head: [124, 64], lines: [[[112,64],[80,60],[100,76],[82,82]], [[100,91],[112,64]]] },
   adv:        { par: true,  head: [124, 66], lines: [[[112,66],[70,64],[72,86],[50,86]], [[100,91],[112,66]]] },
+  oneLeg:     { par: true,  head: [124, 66], lines: [[[112,66],[70,64],[72,86],[50,86]], [[70,64],[22,58]], [[100,91],[112,66]]] },
+  straddle:   { par: true,  head: [124, 66], lines: [[[112,66],[22,62]], [[100,91],[112,66]]] },
+  hang:       { bar: true,  head: [107, 40], lines: [[[100,14],[100,46],[100,80],[100,106]]] },
+  kneeRaise:  { bar: true,  head: [107, 40], lines: [[[100,14],[100,46],[100,80],[124,70],[122,94]]] },
+  legRaise:   { bar: true,  head: [107, 40], lines: [[[100,14],[100,46],[100,80],[156,76]]] },
+  tuckFL:     { bar: true,  head: [114, 50], lines: [[[100,14],[104,46]], [[104,46],[64,46],[86,30],[68,30]]] },
 };
 
 function figureSVG(poseId, cls = "") {
@@ -22,10 +28,11 @@ function figureSVG(poseId, cls = "") {
   const par = p.par
     ? `<path class="fig-par" d="M84 109 L90 92 L110 92 L116 109" />`
     : "";
+  const bar = p.bar ? `<line class="fig-par" x1="66" y1="13" x2="134" y2="13" />` : "";
   const lines = p.lines.map((l) => `<polyline class="fig-body" points="${pts(l)}" />`).join("");
   return `<svg class="figure ${cls}" viewBox="0 0 200 120" role="img" aria-hidden="true">
     <line class="fig-ground" x1="6" y1="110" x2="194" y2="110" />
-    ${par}${lines}
+    ${par}${bar}${lines}
     <circle class="fig-head" cx="${p.head[0]}" cy="${p.head[1]}" r="8" />
   </svg>`;
 }

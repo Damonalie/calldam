@@ -2,18 +2,21 @@
 
 /* ---------- État et stockage ---------- */
 
-const STORE_KEY = "calldam.v1";
+const STORE_KEY = "calldam.v2";
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 function defaultState() {
   return {
     startedAt: null,
-    log: {},        // numéro du jour -> { date, at, feeling }
-    activity: {},   // "AAAA-MM-JJ" -> true
-    records: {},    // exercice -> meilleure tenue (s)
-    badges: {},     // id -> date d'obtention
-    photos: {},     // jalon -> { date, verdict, summary, criteria, tips, thumb, source, passed }
+    pos: { stage: 0, week: 0, day: 1 }, // position dans le programme
+    earlyTest: false,                   // test anticipé demandé
+    stagePassed: {},                    // palier -> date de validation
+    history: [],                        // { date, at, stage, week, day, kind, feeling, results, extra }
+    activity: {},                       // "AAAA-MM-JJ" -> true
+    records: {},                        // exercice -> meilleure tenue (s)
+    badges: {},                         // id -> date
+    photos: {},                         // jalon -> résultat
     early: 0,
     settings: { sound: true, voice: true },
   };
@@ -38,12 +41,7 @@ function save() {
 const pad = (n) => String(n).padStart(2, "0");
 const dateKey = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const today = () => dateKey();
-
-function currentDayNum() {
-  for (let n = 1; n <= TOTAL_DAYS; n++) if (!state.log[n]) return n;
-  return TOTAL_DAYS + 1;
-}
-const doneToday = () => Object.values(state.log).some((e) => e.date === today());
+const fmtDate = (k) => { const [y, m, d] = k.split("-"); return `${+d}/${+m}`; };
 
 function streak() {
   const d = new Date();
@@ -53,16 +51,133 @@ function streak() {
   return n;
 }
 
+const sessionsDone = () => state.history.filter((h) => !h.extra).length;
+const doneToday = () => state.history.some((h) => h.date === today() && !h.extra);
+const finished = () => state.pos.stage >= STAGES.length;
+const PHASE1_WEEKS = STAGES.filter((s) => s.phase === 1).reduce((a, s) => a + s.plannedWeeks, 0);
+
+/* ---------- Construction des séances ---------- */
+
+const DAY_LETTERS = { A: "Planche", B: "Barre et gainage", C: "Mixte", T: "Test", R: "Repos actif" };
+
+// Type de séance pour une position donnée
+function dayType(pos) {
+  const st = STAGES[pos.stage];
+  if (pos.day === 7) return "R";
+  if (pos.day === 6) return pos.week >= st.plannedWeeks - 1 && !state.stagePassed[st.id] ? "T" : "C";
+  return pos.day % 2 === 1 ? "A" : "B";
+}
+
+function testBlocks(st) {
+  const warm = [H("wrist", 1, 45, 0), R("scap", 1, 10, 20)];
+  return [...warm, ...st.tests.map((t) => T(t.ex, t.target))];
+}
+
+// Séance pour une position (ou la séance du jour si pos est omis)
+function sessionAt(pos = state.pos, { early = false } = {}) {
+  let p = { ...pos };
+  let maintenance = false;
+  if (p.stage >= STAGES.length) { // programme fini : entretien sur le dernier palier
+    maintenance = true;
+    p = { stage: STAGES.length - 1, week: 99, day: pos.day };
+  }
+  const st = STAGES[p.stage];
+  const tmpl = st.weeks[Math.min(p.week, st.weeks.length - 1)];
+  const type = early ? "T" : maintenance && p.day === 6 ? "C" : dayType(p);
+  const blocks = type === "T" ? testBlocks(st) : type === "R" ? REST_DAY : tmpl[type];
+  const consolidation = !maintenance && p.week >= st.plannedWeeks;
+  return {
+    pos: p, stage: st, stageIndex: p.stage, type, blocks, early, maintenance, consolidation,
+    title: type === "T" ? `Test : ${st.title}` : `${DAY_LETTERS[type]}`,
+  };
+}
+const todaySession = () => sessionAt(state.pos, { early: state.earlyTest });
+
 function blockSeconds(b) {
-  const work = b.kind === "hold" ? b.value : b.kind === "reps" ? b.value * 3 : 90;
+  const work = b.kind === "hold" ? b.value : b.kind === "reps" ? b.value * 3 : (b.target || 10) + 5;
   return b.sets * work + (b.sets - 1) * b.rest + 10;
 }
-const daySeconds = (day) => day.blocks.reduce((s, b) => s + blockSeconds(b), 0);
+const sessionSeconds = (s) => s.blocks.reduce((a, b) => a + blockSeconds(b), 0);
 const fmtDur = (s) => `${Math.max(1, Math.round(s / 60))} min`;
 const dose = (b) =>
   b.kind === "hold" ? `${b.sets > 1 ? b.sets + " × " : ""}${b.value} s`
   : b.kind === "reps" ? `${b.sets} × ${b.value}`
-  : "3 essais max";
+  : `objectif ${b.target} s`;
+
+/* ---------- Progression adaptative ---------- */
+
+function sessionsInStage(i = state.pos.stage) {
+  return state.history.filter((h) => h.stage === i && !h.extra && h.kind !== "R");
+}
+
+// Proposer un test anticipé : au moins 4 séances dans le palier et les 2 dernières jugées faciles
+function suggestEarlyTest() {
+  if (finished() || state.earlyTest) return false;
+  const s = todaySession();
+  if (s.type === "T" || s.type === "R") return false;
+  const hs = sessionsInStage().filter((h) => h.kind === "A" || h.kind === "C");
+  if (sessionsInStage().length < 4 || hs.length < 2) return false;
+  return hs.slice(-2).every((h) => h.feeling === "easy");
+}
+const canEarlyTest = () => !finished() && !state.earlyTest && sessionsInStage().length >= 3 && todaySession().type !== "T";
+
+function advance() {
+  const p = state.pos;
+  p.day++;
+  if (p.day > 7) {
+    const st = STAGES[p.stage];
+    if (state.stagePassed[st.id]) { p.stage++; p.week = 0; }
+    else p.week++;
+    p.day = 1;
+  }
+}
+
+// Enregistre une séance terminée et fait avancer le programme
+function completeSession(s, { feeling, repeat = false, results = null }) {
+  const now = new Date();
+  state.activity[today()] = true;
+  const extra = doneToday();
+  const entry = { date: today(), at: now.toISOString(), stage: s.stageIndex, week: s.pos.week, day: s.pos.day, kind: s.type, feeling, extra, early: s.early };
+  let outcome = null;
+
+  if (s.type === "T" && results) {
+    entry.results = results;
+    const passed = s.stage.tests.every((t) => (results[t.ex] || 0) >= t.target);
+    outcome = passed ? "passed" : "failed";
+    entry.passed = passed;
+    if (passed) {
+      state.stagePassed[s.stage.id] = today();
+    }
+    if (!s.maintenance) {
+      if (s.early) {
+        state.earlyTest = false;
+        if (passed) state.pos = { stage: s.stageIndex + 1, week: 0, day: 1 };
+      } else {
+        advance(); // jour 6 -> jour 7, puis palier suivant ou semaine de consolidation
+      }
+    }
+  } else if (!repeat && !s.maintenance) {
+    advance();
+  } else if (s.maintenance && !repeat) {
+    state.pos.day = (state.pos.day % 7) + 1;
+  }
+
+  if (!extra && now.getHours() < 8) state.early = (state.early || 0) + 1;
+  state.history.push(entry);
+  save();
+  checkBadges();
+  return outcome;
+}
+
+// Revenir consolider un palier (après un test photo à revoir)
+function consolidate(stageIndex) {
+  const st = STAGES[stageIndex];
+  delete state.stagePassed[st.id];
+  delete state.badges["stage_" + st.id];
+  state.pos = { stage: stageIndex, week: st.plannedWeeks, day: 1 };
+  state.earlyTest = false;
+  save();
+}
 
 /* ---------- Badges ---------- */
 
@@ -71,26 +186,22 @@ function checkBadges() {
   const give = (id, cond) => {
     if (cond && !state.badges[id]) { state.badges[id] = today(); got.push(id); }
   };
-  const doneCount = Object.keys(state.log).length;
+  const n = state.history.length;
   const st = streak();
   const r = state.records;
-  give("first", doneCount >= 1);
-  give("streak3", st >= 3);
+  give("first", n >= 1);
   give("streak7", st >= 7);
   give("streak21", st >= 21);
   give("streak50", st >= 50);
-  give("week", WEEKS.some((_, wi) => [1, 2, 3, 4, 5, 6, 7].every((d) => state.log[wi * 7 + d])));
-  give("early", state.early >= 5);
-  give("lsit20", (r.lsit || 0) >= 20);
+  give("s100", n >= 100);
+  give("early", state.early >= 10);
   give("lsit30", (r.lsit || 0) >= 30);
-  give("lean30", (r.lean || 0) >= 30);
-  give("tuck5", (r.tuck || 0) >= 5);
   give("tuck10", (r.tuck || 0) >= 10);
-  give("tuck15", (r.tuck || 0) >= 15);
-  give("adv5", (r.adv || 0) >= 5);
-  for (const m of Object.keys(MILESTONES)) give("m_" + m, state.photos[m]?.passed);
-  give("half", doneCount >= 35);
-  give("done", doneCount >= TOTAL_DAYS);
+  give("tuck30", (r.tuck || 0) >= 30);
+  give("adv15", (r.adv || 0) >= 15);
+  for (const s of STAGES) give("stage_" + s.id, !!state.stagePassed[s.id]);
+  give("early_test", state.history.some((h) => h.early && h.passed));
+  give("photo_ok", Object.values(state.photos).some((p) => p.passed && p.source === "claude"));
   if (got.length) {
     save();
     const names = got.map((id) => BADGES.find((b) => b.id === id)?.name).filter(Boolean);
@@ -161,6 +272,7 @@ function closeOverlay() {
   render();
 }
 
+
 /* ---------- Vues principales ---------- */
 
 let tab = "today";
@@ -179,7 +291,7 @@ function render() {
   if (!state.startedAt) { v.innerHTML = welcomeView(); bindWelcome(); return; }
   if (tab === "today") { v.innerHTML = todayView(); bindToday(); }
   else if (tab === "program") { v.innerHTML = programView(); bindProgram(); }
-  else { v.innerHTML = progressView(); bindProgress(); }
+  else { v.innerHTML = progressView(); }
 }
 
 function welcomeView() {
@@ -190,15 +302,16 @@ function welcomeView() {
       <p class="from">${esc(CONFIG.giftFrom)}</p>
     </div>
     <div class="card">
-      <div class="runner-fig">${figureSVG("tuck")}</div>
+      <div class="runner-fig">${figureSVG("adv")}</div>
       <h2>Comment ça marche</h2>
       <ul class="cues" style="color:inherit">
-        <li>Chaque jour, une séance de 5 minutes avec un minuteur guidé.</li>
-        <li>Semaines 1-2 : L-sit. Semaines 3-10 : direction le tuck planche.</li>
-        <li>Coche tes séances, garde ta série, gagne des badges.</li>
-        <li>À 4 étapes clés, prends une photo de ta posture : Claude la corrige.</li>
+        <li>Chaque jour, une séance d'environ 5 minutes avec un minuteur guidé.</li>
+        <li>Phase 1, environ 3 mois : L-sit, puis tuck et advanced tuck planche.</li>
+        <li>Phase 2, sans date : straddle puis full planche.</li>
+        <li>Tu passes au palier suivant en réussissant un test, pas à une date fixe. Trop facile ? Passe le test plus tôt. Pas encore ? Une semaine de consolidation et on retente.</li>
+        <li>Aux étapes clés, une photo de ta posture : Claude la corrige.</li>
       </ul>
-      <p class="small muted">Conseil : ajoute cette page à l'écran d'accueil (Partager, puis « Sur l'écran d'accueil ») et ouvre-la toujours depuis là. Ta progression reste sur ce téléphone.</p>
+      <p class="small muted">Il te faut les parallettes et la barre de traction. Ajoute cette page à l'écran d'accueil (Partager, puis « Sur l'écran d'accueil ») et ouvre-la toujours depuis là : ta progression reste sur ce téléphone.</p>
       <button class="btn" id="btn-start">C'est parti</button>
     </div>`;
 }
@@ -211,38 +324,42 @@ function bindWelcome() {
 }
 
 function pendingMilestone() {
-  for (const d of DAYS) {
-    if (d.type === "test" && state.log[d.num] && !state.photos[d.milestone]?.passed) return d.milestone;
+  for (const s of STAGES) {
+    if (s.photo && state.stagePassed[s.id] && !state.photos[s.photo]) return s.photo;
   }
   return null;
 }
 
-function dayCard(day, { compact = false } = {}) {
-  const w = WEEKS[day.week - 1];
-  const list = day.blocks
+function blockList(blocks) {
+  return `<ul class="block-list">${blocks
     .map((b) => `<li><div class="mini">${figureSVG(EXERCISES[b.ex].pose)}</div>
       <div class="what">${esc(EXERCISES[b.ex].name)}</div><div class="dose">${dose(b)}</div></li>`)
-    .join("");
-  const note =
-    day.type === "test" ? `<p class="small">Séance test : tu mesures ta meilleure tenue, puis tu prends une photo de ta posture.</p>`
-    : day.type === "rest" ? `<p class="small muted">Facultatif mais conseillé : ça compte pour ta série.</p>`
-    : "";
+    .join("")}</ul>`;
+}
+
+function sessionCard(s, { compact = false } = {}) {
+  const st = s.stage;
+  const where = s.maintenance ? "Entretien" : `Palier ${s.stageIndex + 1} · ${esc(st.title)} · semaine ${s.pos.week + 1}`;
+  let note = "";
+  if (s.type === "T") note = `<p class="small">Test du palier : ${st.tests.map((t) => `${esc(EXERCISES[t.ex].name)} ${t.target} s`).join(" et ")}. 3 essais chacun, chrono en main.${st.photo ? " Ensuite, une photo de ta posture." : ""}</p>`;
+  else if (s.type === "R") note = `<p class="small muted">Facultatif mais conseillé : ça compte pour ta série.</p>`;
+  else if (s.type === "B") note = `<p class="small muted">Séance à la barre de traction : elle repose les poignets et équilibre les épaules.</p>`;
+  const conso = s.consolidation && s.type !== "T" ? `<p class="small">Semaine de consolidation : on renforce, puis nouveau test au jour 6.</p>` : "";
   return `
-    <div class="kicker">Semaine ${day.week} · Jour ${day.num}/${TOTAL_DAYS} · ${fmtDur(daySeconds(day))}</div>
-    <h1>${esc(day.title)}</h1>
-    ${compact ? "" : `<p class="muted">${esc(w.title)} : ${esc(w.goal)}</p>`}
-    ${note}
-    <ul class="block-list">${list}</ul>`;
+    <div class="kicker">${where} · ${fmtDur(sessionSeconds(s))}</div>
+    <h1>${esc(s.title)}</h1>
+    ${compact ? "" : `<p class="muted">${esc(st.goal)}</p>`}
+    ${conso}${note}
+    ${blockList(s.blocks)}`;
 }
 
 function todayView() {
-  const n = currentDayNum();
   const st = streak();
   const nb = Object.keys(state.badges).length;
-  const done = Object.keys(state.log).length;
+  const n = sessionsDone();
   let html = `
     <div class="stats">
-      <div class="stat"><b>${Math.min(done, TOTAL_DAYS)}</b><span>séances / ${TOTAL_DAYS}</span></div>
+      <div class="stat"><b>${n}</b><span>séance${n > 1 ? "s" : ""}</span></div>
       <div class="stat"><b>${st}</b><span>jour${st > 1 ? "s" : ""} de série</span></div>
       <div class="stat"><b>${nb}</b><span>badge${nb > 1 ? "s" : ""}</span></div>
     </div>`;
@@ -250,92 +367,134 @@ function todayView() {
   const pm = pendingMilestone();
   if (pm) {
     html += `<div class="card warn"><h3>${esc(MILESTONES[pm].title)}</h3>
-      <p class="small">Le test est fait, il reste la photo de ta posture.</p>
+      <p class="small">Palier validé, il reste la photo de ta posture.</p>
       <button class="btn" data-photo="${pm}">Prendre la photo</button></div>`;
   }
 
-  if (n > TOTAL_DAYS) {
-    html += `<div class="card accent"><h1>Programme terminé</h1>
-      <p>70 jours. Bravo ${esc(CONFIG.name)} ! Tu peux refaire n'importe quelle séance depuis l'onglet Programme pour entretenir ton tuck planche.</p></div>`;
-    return html;
+  if (finished()) {
+    html += `<div class="card accent"><h2>Full planche validée</h2>
+      <p>Chapeau ${esc(CONFIG.name)}. Les séances continuent en mode entretien.</p></div>`;
   }
 
-  const day = DAYS[n - 1];
+  const s = todaySession();
+  if (!doneToday() && suggestEarlyTest()) {
+    html += `<div class="card accent"><h3>Ça a l'air facile</h3>
+      <p class="small">Tes deux dernières séances étaient faciles. Tu peux passer le test du palier maintenant : si tu le réussis, tu passes directement à la suite. Sinon, tu reprends où tu en étais.</p>
+      <button class="btn secondary" id="btn-early">Passer le test aujourd'hui</button></div>`;
+  }
+
   if (doneToday()) {
     html += `<div class="card accent"><h2>Séance du jour faite ✓</h2>
       <p>À demain pour la suite. La régularité fait tout.</p></div>
-      <div class="card">${dayCard(day, { compact: true })}
+      <div class="card">${sessionCard(s, { compact: true })}
       <button class="btn ghost" id="btn-go">Faire cette séance maintenant quand même</button></div>`;
   } else {
-    html += `<div class="card">${dayCard(day)}
+    html += `<div class="card">${sessionCard(s)}
       <button class="btn" id="btn-go">Commencer la séance</button>
-      ${day.type === "rest" ? `<button class="btn ghost" id="btn-rest-done">Marquer le repos comme fait</button>` : ""}
+      ${s.type === "R" ? `<button class="btn ghost" id="btn-rest-done">Marquer le repos comme fait</button>` : ""}
       </div>`;
   }
   return html;
 }
 function bindToday() {
-  const n = currentDayNum();
   const go = $("#btn-go");
-  if (go) go.onclick = () => runSession(DAYS[n - 1]);
+  if (go) go.onclick = () => runSession(todaySession());
   const rd = $("#btn-rest-done");
-  if (rd) rd.onclick = () => { completeDay(DAYS[n - 1], { feeling: "ok" }); render(); };
+  if (rd) rd.onclick = () => { completeSession(todaySession(), { feeling: "ok" }); render(); };
+  const e = $("#btn-early");
+  if (e) e.onclick = () => { state.earlyTest = true; save(); render(); };
   document.querySelectorAll("[data-photo]").forEach((b) => (b.onclick = () => openPhoto(b.dataset.photo)));
 }
 
+function stageStatus(i) {
+  const s = STAGES[i];
+  if (state.stagePassed[s.id]) return { cls: "done", label: `Validé le ${fmtDate(state.stagePassed[s.id])}` };
+  if (i === state.pos.stage) {
+    const w = state.pos.week + 1;
+    return { cls: "current", label: w > s.plannedWeeks ? `En cours · consolidation (semaine ${w})` : `En cours · semaine ${w} sur ${s.plannedWeeks} prévues` };
+  }
+  return { cls: "", label: s.phase === 1 ? `Environ ${s.plannedWeeks} semaines` : "Sans date" };
+}
+
 function programView() {
-  const n = currentDayNum();
+  const cur = state.pos.stage;
   let html = `<h1>Programme</h1>
-    <div class="legend">
-      <span><i style="background:var(--accent)"></i>Fait</span>
-      <span><i style="border:2px solid var(--accent)"></i>Aujourd'hui</span>
-      <span><i style="background:var(--warn);border-radius:50%"></i>Test photo</span>
-      <span><i style="border:1px dashed var(--muted)"></i>Repos</span>
-    </div>`;
-  WEEKS.forEach((w, wi) => {
-    const cells = DAYS.filter((d) => d.week === wi + 1)
-      .map((d) => {
-        const cls = ["day", state.log[d.num] ? "done" : "", d.num === n ? "current" : "", d.type === "test" ? "test" : "", d.type === "rest" ? "rest" : ""].join(" ");
-        return `<button class="${cls}" data-day="${d.num}" aria-label="Jour ${d.num}">${d.num}</button>`;
-      })
-      .join("");
-    html += `<div class="week"><div class="week-head"><h3>Semaine ${wi + 1} · ${esc(w.title)}</h3></div>
-      <p class="small muted" style="margin-bottom:8px">${esc(w.goal)}</p><div class="days">${cells}</div></div>`;
+    <p class="small muted">Tu avances palier par palier. Chaque palier se termine par un test : réussi, tu passes au suivant ; pas encore, une semaine de consolidation et on retente. Si c'est trop facile, tu peux passer le test plus tôt.</p>`;
+  let phase = 0;
+  STAGES.forEach((s, i) => {
+    if (s.phase !== phase) {
+      phase = s.phase;
+      html += phase === 1
+        ? `<h2 style="margin-top:18px">Phase 1 · environ ${Math.round(PHASE1_WEEKS / 4.3)} mois</h2>`
+        : `<h2 style="margin-top:18px">Phase 2 · vers la full planche</h2>
+           <p class="small muted">Pas de date ici : pour la plupart des gens, la full planche demande encore 1 à 2 ans de travail régulier. Chaque palier compte.</p>`;
+    }
+    const stt = stageStatus(i);
+    const crit = s.tests.map((t) => `${EXERCISES[t.ex].name} ${t.target} s`).join(" + ");
+    html += `<div class="card stage ${stt.cls}" data-stage="${i}">
+      <div class="stage-head"><span class="stage-num">${state.stagePassed[s.id] ? "✓" : i + 1}</span>
+        <div><h3 style="margin:0">${esc(s.title)}</h3><div class="small muted">${esc(stt.label)}</div></div></div>
+      <p class="small" style="margin:8px 0 0">Test : ${esc(crit)}${s.photo ? " · photo" : ""}</p>`;
+    if (i === cur && !finished()) {
+      const days = [1, 2, 3, 4, 5, 6, 7].map((d) => {
+        const t = state.earlyTest && d === state.pos.day ? "T" : dayType({ ...state.pos, day: d });
+        const cls = ["day", d < state.pos.day ? "done" : "", d === state.pos.day ? "current" : "", t === "T" ? "test" : "", t === "R" ? "rest" : ""].join(" ");
+        return `<button class="${cls}" data-day="${d}" aria-label="Jour ${d}">${t === "R" ? "–" : t}</button>`;
+      }).join("");
+      html += `<div class="days" style="margin-top:12px">${days}</div>
+        <p class="small muted" style="margin:8px 0 0">A planche · B barre · C mixte · T test · – repos</p>
+        ${canEarlyTest() ? `<button class="btn secondary" id="btn-early" style="margin-top:12px">Je me sens prêt : passer le test</button>` : ""}`;
+    }
+    html += `</div>`;
   });
   return html;
 }
 function bindProgram() {
-  document.querySelectorAll("[data-day]").forEach((b) => (b.onclick = () => previewDay(+b.dataset.day)));
+  document.querySelectorAll("[data-day]").forEach((b) => (b.onclick = (e) => { e.stopPropagation(); previewDay(+b.dataset.day); }));
+  document.querySelectorAll("[data-stage]").forEach((c) => (c.onclick = () => previewStage(+c.dataset.stage)));
+  const e = $("#btn-early");
+  if (e) e.onclick = (ev) => { ev.stopPropagation(); state.earlyTest = true; save(); tab = "today"; render(); toast("Test prévu pour ta prochaine séance"); };
 }
-function previewDay(num) {
-  const day = DAYS[num - 1];
-  const n = currentDayNum();
-  const unlocked = num <= n;
-  const m = day.type === "test" ? MILESTONES[day.milestone] : null;
+function previewDay(d) {
+  const isToday = d === state.pos.day;
+  const s = isToday ? todaySession() : sessionAt({ ...state.pos, day: d });
   openOverlay(`
-    <div class="runner-top"><span class="kicker">Aperçu</span><button class="icon-btn" id="x">✕</button></div>
-    ${dayCard(day)}
-    ${m && state.log[num] ? `<button class="btn secondary" id="btn-photo">${state.photos[day.milestone]?.passed ? "Revoir le test photo" : "Faire le test photo"}</button>` : ""}
+    <div class="runner-top"><span class="kicker">Aperçu · jour ${d}</span><button class="icon-btn" id="x">✕</button></div>
+    ${sessionCard(s)}
     <div class="runner-actions">
-      ${unlocked ? `<button class="btn" id="btn-run">${state.log[num] ? "Refaire cette séance" : "Faire cette séance"}</button>`
-        : `<p class="small muted" style="text-align:center">Cette séance se débloque quand tu arrives au jour ${num}.</p>`}
+      ${isToday ? `<button class="btn" id="btn-run">Faire cette séance</button>`
+        : `<p class="small muted" style="text-align:center">${d < state.pos.day ? "Séance déjà faite." : "Cette séance arrive bientôt."}</p>`}
     </div>`);
   $("#x").onclick = closeOverlay;
   const r = $("#btn-run");
-  if (r) r.onclick = () => runSession(day);
-  const p = $("#btn-photo");
-  if (p) p.onclick = () => openPhoto(day.milestone);
+  if (r) r.onclick = () => runSession(s);
+}
+function previewStage(i) {
+  const s = STAGES[i];
+  const w = s.weeks[0];
+  const p = s.photo ? state.photos[s.photo] : null;
+  openOverlay(`
+    <div class="runner-top"><span class="kicker">Palier ${i + 1}</span><button class="icon-btn" id="x">✕</button></div>
+    <h1>${esc(s.title)}</h1>
+    <p class="muted">${esc(s.goal)}</p>
+    <div class="runner-fig">${figureSVG(EXERCISES[s.tests[s.tests.length - 1].ex].pose)}</div>
+    <h3>Séance planche (exemple)</h3>${blockList(w.A)}
+    <h3>Séance barre (exemple)</h3>${blockList(w.B)}
+    ${p ? `<button class="btn secondary" id="btn-photo">Revoir le test photo</button>` : ""}`);
+  $("#x").onclick = closeOverlay;
+  const b = $("#btn-photo");
+  if (b) b.onclick = () => openPhoto(s.photo);
 }
 
 function progressView() {
   const st = streak();
-  const done = Object.keys(state.log).length;
-  const recs = ["lsit", "lean", "frog", "tuck", "adv"]
+  const n = sessionsDone();
+  const keys = ["lsit", "lean", "frog", "tuck", "adv", "oneLeg", "straddle", "full", "tuckFL"];
+  const recs = keys
     .filter((k) => state.records[k])
     .map((k) => `<li><div class="mini">${figureSVG(EXERCISES[k].pose)}</div><div class="what">${esc(EXERCISES[k].name)}</div><div class="dose"><b>${state.records[k]} s</b></div></li>`)
     .join("");
 
-  // Calendrier des 28 derniers jours
   const cal = [];
   const d = new Date();
   d.setDate(d.getDate() - 27);
@@ -344,16 +503,21 @@ function progressView() {
     d.setDate(d.getDate() + 1);
   }
 
+  const tests = state.history.filter((h) => h.kind === "T" && h.results).slice(-6).reverse()
+    .map((h) => `<li><div class="what">${esc(STAGES[h.stage].title)}<br><span class="small muted">${fmtDate(h.date)} · ${Object.entries(h.results).map(([k, v]) => `${esc(EXERCISES[k].name)} ${v} s`).join(", ")}</span></div><div class="dose">${h.passed ? "✓ réussi" : "à retenter"}</div></li>`)
+    .join("");
+
   const photos = Object.entries(MILESTONES)
     .filter(([k]) => state.photos[k])
     .map(([k, m]) => {
       const p = state.photos[k];
       return `<li><div class="mini">${p.thumb ? `<img src="${p.thumb}" alt="" style="width:64px;border-radius:8px">` : figureSVG(EXERCISES[m.ex].pose)}</div>
-        <div class="what">${esc(m.title.replace("Test photo : ", "").replace("Test photo final : ", "Final : "))}<br><span class="small muted">${esc(p.summary || "")}</span></div>
+        <div class="what">${esc(m.title.replace("Test photo : ", ""))}<br><span class="small muted">${esc(p.summary || "")}</span></div>
         <div class="dose">${p.passed ? "✓" : "à revoir"}</div></li>`;
     })
     .join("");
 
+  const done = Object.keys(state.stagePassed).length;
   const badges = BADGES.map((b) => {
     const got = state.badges[b.id];
     return `<div class="badge ${got ? "got" : ""}" title="${esc(b.desc)}"><div class="medal">${esc(b.icon)}</div>
@@ -362,33 +526,19 @@ function progressView() {
 
   return `<h1>Progrès</h1>
     <div class="card">
-      <div class="kicker">Avancement</div>
-      <div class="progress-bar"><span style="width:${Math.round((Math.min(done, TOTAL_DAYS) / TOTAL_DAYS) * 100)}%"></span></div>
-      <p class="small muted">${done} séance${done > 1 ? "s" : ""} sur ${TOTAL_DAYS} · série actuelle : ${st} jour${st > 1 ? "s" : ""}</p>
+      <div class="kicker">Paliers validés</div>
+      <div class="progress-bar"><span style="width:${Math.round((done / STAGES.length) * 100)}%"></span></div>
+      <p class="small muted">${done} sur ${STAGES.length} · ${n} séance${n > 1 ? "s" : ""} · série actuelle : ${st} jour${st > 1 ? "s" : ""}</p>
       <div class="kicker" style="margin-top:12px">4 dernières semaines</div>
       <div class="calendar">${cal.join("")}</div>
     </div>
     <div class="card"><h2>Records</h2>
       ${recs ? `<ul class="block-list">${recs}</ul>` : `<p class="muted small">Tes meilleures tenues apparaîtront ici.</p>`}
     </div>
+    ${tests ? `<div class="card"><h2>Derniers tests</h2><ul class="block-list">${tests}</ul></div>` : ""}
     ${photos ? `<div class="card"><h2>Tests photo</h2><ul class="block-list">${photos}</ul></div>` : ""}
     <h2>Badges</h2>
     <div class="badges">${badges}</div>`;
-}
-function bindProgress() {}
-
-/* ---------- Validation d'une séance ---------- */
-
-function completeDay(day, { feeling, repeat = false }) {
-  const now = new Date();
-  state.activity[today()] = true;
-  const isNext = day.num === currentDayNum();
-  if (isNext && !repeat) {
-    state.log[day.num] = { date: today(), at: now.toISOString(), feeling };
-    if (now.getHours() < 8) state.early = (state.early || 0) + 1;
-  }
-  save();
-  checkBadges();
 }
 
 /* ---------- Lecteur de séance ---------- */
@@ -398,9 +548,10 @@ let RUN = null; // état du lecteur
 function runSession(day) {
   const steps = [];
   day.blocks.forEach((b, bi) => {
-    for (let s = 1; s <= b.sets; s++) steps.push({ b, bi, s });
+    const n = b.kind === "test" ? 1 : b.sets;
+    for (let s = 1; s <= n; s++) steps.push({ b, bi, s });
   });
-  RUN = { day, steps, i: 0, phase: "intro", t0: 0, dur: 0, paused: false, pausedLeft: 0, attempts: [], timer: null, quitArmed: false };
+  RUN = { day, steps, i: 0, phase: "intro", t0: 0, dur: 0, paused: false, pausedLeft: 0, attempts: [], results: {}, timer: null, quitArmed: false };
   keepAwake(true);
   renderRunner();
 }
@@ -463,7 +614,7 @@ function onPhaseEnd() {
     beep(520, 0.45);
     buzz([200, 80, 200]);
     const ex = st.b.ex;
-    if (["lsit", "lean", "frog", "tuck", "adv", "tuckAssist", "support"].includes(ex)) {
+    if (!["wrist", "stretch", "hollow", "hang"].includes(ex)) {
       state.records[ex] = Math.max(state.records[ex] || 0, st.b.value);
     }
     afterSet();
@@ -510,7 +661,7 @@ function skip() {
   const st = stepAt(RUN.i);
   if (RUN.phase === "rest") return nextStep();
   if (RUN.phase === "testRest") { RUN.phase = "testReady"; return renderRunner(); }
-  if (st.b.kind === "test") return finishRunner();
+  if (st.b.kind === "test") return endTestBlock();
   // On passe toute la série en cours
   afterSet();
 }
@@ -543,6 +694,18 @@ function quitRunner() {
   closeOverlay();
 }
 
+// Fin d'un exercice testé : on garde la meilleure tenue et on passe à la suite
+function endTestBlock() {
+  clearTick();
+  const st = stepAt(RUN.i);
+  RUN.results[st.b.ex] = RUN.attempts.length ? Math.floor(Math.max(...RUN.attempts)) : 0;
+  RUN.attempts = [];
+  if (!stepAt(RUN.i + 1)) return finishRunner();
+  RUN.i++;
+  RUN.phase = "intro";
+  renderRunner();
+}
+
 function finishRunner() {
   clearTick();
   RUN.phase = "finish";
@@ -557,7 +720,7 @@ function renderRunner() {
   const st = stepAt(RUN.i) || steps[steps.length - 1];
   const ex = EXERCISES[st.b.ex];
   const prog = steps.map((_, k) => `<span class="${k < RUN.i || RUN.phase === "finish" ? "on" : ""}"></span>`).join("");
-  const top = `<div class="runner-top"><span class="kicker">Jour ${day.num} · ${esc(day.title)}</span>
+  const top = `<div class="runner-top"><span class="kicker">${esc(day.title)}</span>
     <button class="icon-btn" id="btn-quit">✕</button></div><div class="runner-progress">${prog}</div>`;
   const setLabel = st.b.sets > 1 && st.b.kind !== "test" ? ` · série ${st.s}/${st.b.sets}` : "";
   const nextInfo = () => {
@@ -569,12 +732,25 @@ function renderRunner() {
   let body = "";
 
   if (RUN.phase === "finish") {
-    const isTest = day.type === "test";
-    const best = RUN.attempts.length ? Math.max(...RUN.attempts) : null;
+    const isTest = day.type === "T";
+    const lastEx = day.blocks[day.blocks.length - 1].ex;
+    let res = "";
+    if (isTest) {
+      const rows = day.stage.tests.map((t) => {
+        const v = RUN.results[t.ex] || 0;
+        return `<li><span class="mark ${v >= t.target ? "ok" : "ko"}">${v >= t.target ? "✓" : "✗"}</span><div><b>${esc(EXERCISES[t.ex].name)}</b> : ${v} s <span class="muted">(objectif ${t.target} s)</span></div></li>`;
+      }).join("");
+      const pass = day.stage.tests.every((t) => (RUN.results[t.ex] || 0) >= t.target);
+      res = `<ul class="checklist">${rows}</ul>
+        <div class="card ${pass ? "accent" : "warn"} small">${pass
+          ? `<b>Palier validé !</b> ${day.early ? "Tu passes directement au palier suivant." : "Le palier suivant commence après le repos de demain."}`
+          : day.early ? "Pas encore : tu reprends tes séances là où tu en étais. Tu pourras retenter plus tard."
+          : "Pas encore : une semaine de consolidation, puis on retente le test. C'est normal, chacun son rythme."}</div>`;
+    }
     body = `
-      <div class="runner-fig">${figureSVG(isTest ? EXERCISES[day.blocks[day.blocks.length - 1].ex].pose : "lsit")}</div>
-      <h1 style="text-align:center">Séance terminée</h1>
-      ${best != null ? `<p style="text-align:center">Meilleure tenue : <b>${best.toFixed(1)} s</b></p>` : ""}
+      <div class="runner-fig">${figureSVG(EXERCISES[isTest ? lastEx : day.blocks.find((b) => b.ex !== "wrist")?.ex || "lsit"].pose)}</div>
+      <h1 style="text-align:center">${isTest ? "Test terminé" : "Séance terminée"}</h1>
+      ${res}
       <p style="text-align:center" class="muted">Comment c'était ?</p>
       <div class="feel" id="feel">
         <button data-f="easy">Facile</button><button data-f="ok" class="sel">Bien</button><button data-f="hard">Trop dur</button>
@@ -655,10 +831,10 @@ function bindRunner() {
     RUN.attempts.push(Math.round(t * 10) / 10);
     beep(520, 0.3);
     buzz(200);
-    if (RUN.attempts.length >= 3) return finishRunner();
-    startCountdown("testRest", 60);
+    if (RUN.attempts.length >= 3) return endTestBlock();
+    startCountdown("testRest", stepAt(RUN.i).b.rest || 45);
   });
-  on("btn-test-end", () => finishRunner());
+  on("btn-test-end", () => endTestBlock());
 
   const feel = $("#feel");
   if (feel) {
@@ -668,7 +844,7 @@ function bindRunner() {
       if (!b) return;
       f = b.dataset.f;
       feel.querySelectorAll("button").forEach((x) => x.classList.toggle("sel", x === b));
-      const hard = f === "hard" && RUN.day.type === "train" && RUN.day.num === currentDayNum();
+      const hard = f === "hard" && ["A", "B", "C"].includes(RUN.day.type) && !doneToday();
       $("#feel-hint").hidden = !hard;
       $("#btn-repeat").hidden = !hard;
     };
@@ -679,15 +855,13 @@ function bindRunner() {
 
 function endSession(feeling, repeat) {
   const day = RUN.day;
-  if (RUN.attempts.length) {
-    const ex = day.blocks[day.blocks.length - 1].ex;
-    state.records[ex] = Math.max(state.records[ex] || 0, Math.floor(Math.max(...RUN.attempts)));
-  }
+  const results = day.type === "T" ? RUN.results : null;
+  if (results) for (const [ex, v] of Object.entries(results)) state.records[ex] = Math.max(state.records[ex] || 0, v);
   RUN = null;
   keepAwake(false);
-  completeDay(day, { feeling, repeat });
-  if (day.type === "test" && !state.photos[day.milestone]?.passed) {
-    openPhoto(day.milestone);
+  const outcome = completeSession(day, { feeling, repeat, results });
+  if (outcome === "passed" && day.stage.photo && !state.photos[day.stage.photo]?.passed) {
+    openPhoto(day.stage.photo, day.stageIndex);
   } else {
     closeOverlay();
     if (repeat) toast("Noté. Elle t'attend demain.");
@@ -893,18 +1067,24 @@ function renderResult(data) {
     .map((c) => `<li><span class="mark ${c.ok ? "ok" : "ko"}">${c.ok ? "✓" : "✗"}</span><div><b>${esc(c.label)}</b><br><span class="small muted">${esc(c.comment)}</span></div></li>`)
     .join("");
   const tips = (data.tips || []).map((t) => `<li>${esc(t)}</li>`).join("");
+  const stageIdx = STAGES.findIndex((x) => x.photo === P.milestone);
+  const canConso = data.verdict === "a_corriger" && stageIdx >= 0 && state.stagePassed[STAGES[stageIdx].id] && state.pos.stage <= stageIdx + 1;
   openOverlay(`${photoTop()}
     <img class="photo-preview" src="${P.full}" alt="" />
     <div class="verdict ${cls}">${label}</div>
     <p>${esc(data.summary)}</p>
     ${crit ? `<ul class="checklist">${crit}</ul>` : ""}
     ${tips ? `<h3>Conseils</h3><ul class="cues" style="color:inherit">${tips}</ul>` : ""}
+    ${canConso ? `<div class="card warn small">Le test de tenue est réussi, mais la posture n'est pas encore propre. Tu peux consolider une semaine sur ce palier avant de continuer, ou passer à la suite en gardant ces conseils en tête.</div>` : ""}
     <div class="runner-actions">
-      <button class="btn" id="btn-close">${passed ? "Super" : "Compris"}</button>
+      ${canConso ? `<button class="btn" id="btn-conso">Consolider une semaine</button>` : ""}
+      <button class="btn ${canConso ? "secondary" : ""}" id="btn-close">${passed ? "Super" : canConso ? "Continuer quand même" : "Compris"}</button>
       ${passed ? "" : `<button class="btn ghost" id="btn-again">Réessayer avec une autre photo</button>`}
     </div>`);
   bindPhotoTop();
   $("#btn-close").onclick = closePhoto;
+  const cb = $("#btn-conso");
+  if (cb) cb.onclick = () => { consolidate(stageIdx); toast("Semaine de consolidation ajoutée"); closePhoto(); };
   const a = $("#btn-again");
   if (a) a.onclick = renderPhotoIntro;
 }
@@ -952,7 +1132,7 @@ function openSettings() {
     <button class="btn secondary" id="s-restore">Restaurer</button>
     <h3 style="margin-top:20px">Remise à zéro</h3>
     <button class="btn ghost" id="s-reset" style="color:var(--warn)">Tout effacer et recommencer</button>
-    <p class="small muted" style="margin-top:20px;text-align:center">Programme Calldam · 10 semaines · L-sit et tuck planche</p>`);
+    <p class="small muted" style="margin-top:20px;text-align:center">Calldam · du L-sit à la full planche</p>`);
   $("#x").onclick = closeOverlay;
   $("#s-sound").onchange = (e) => { state.settings.sound = e.target.checked; save(); };
   $("#s-voice").onchange = (e) => { state.settings.voice = e.target.checked; save(); };
