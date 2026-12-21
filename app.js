@@ -901,7 +901,7 @@ function programView() {
         const done = sessionsInStage(i).length, plan = s.plannedWeeks * 6;
         return `<div class="stage-prog"><div class="progress-bar"><span style="width:${Math.min(100, Math.round((done / plan) * 100))}%"></span></div><span class="tiny muted">${done} séance${done > 1 ? "s" : ""} sur ~${plan} prévues</span></div>`;
       })() : ""}
-      <div class="row" style="align-items:center;margin:.8dvh 0">
+      <div class="row stage-row" style="align-items:center;margin:.8dvh 0">
         <div class="stage-fig">${figureSVG(EXERCISES[s.tests[s.tests.length - 1].ex].pose)}</div>
         <div><p class="small" style="margin:0 0 .4dvh">${esc(s.goal)}</p><p class="small muted" style="margin:0">Test : ${crit}${s.photo ? " · photo" : ""}</p></div>
       </div>
@@ -910,13 +910,24 @@ function programView() {
         : `<p class="teaser">${icon("letter")} Un message de ${esc(CONFIG.giftFrom)} t'attend à la fin de ce palier</p>`) : ""}
       ${s.phase === 2 && i === STAGES.findIndex((x) => x.phase === 2) ? `<p class="tiny muted" style="margin:0">La full planche demande souvent encore 1 à 2 ans de travail régulier. Chaque palier compte.</p>` : ""}
       ${week}
-      <div class="push" style="padding-top:1dvh">
-        ${i === state.pos.stage && canEarlyTest() ? `<button class="btn" id="btn-early">Je me sens prêt : passer le test</button>` : ""}
-        <button class="btn secondary" id="btn-sample">Voir une séance type</button>
+      <div class="push row" style="padding-top:1dvh;gap:8px">
+        ${i === state.pos.stage && canEarlyTest() ? `<button class="btn" id="btn-early">Passer le test</button>` : ""}
+        <button class="btn secondary" id="btn-sample">${i === state.pos.stage && canEarlyTest() ? "Séance type" : "Voir une séance type"}</button>
       </div>
     </div>`;
 }
+// Écran sans défilement : si le contenu déborde, on retire d'abord les éléments secondaires
+function fitProgram() {
+  const v = $("#view"), card = $("#view .card.grow");
+  if (!v || !card) return;
+  const over = () => v.scrollHeight > v.clientHeight + 2 || card.scrollHeight > card.clientHeight + 2;
+  for (const sel of [".stage-row .stage-fig", "#view > div > p.small", ".stage-row", ".days + p.tiny"]) {
+    if (!over()) return;
+    const el = $(sel, v); if (el) el.hidden = true;
+  }
+}
 function bindProgram() {
+  fitProgram();
   document.querySelectorAll("[data-stage]").forEach((b) => (b.onclick = () => { selStage = +b.dataset.stage; render(); }));
   document.querySelectorAll("[data-day]").forEach((b) => (b.onclick = () => previewDay(+b.dataset.day)));
   const e = $("#btn-early");
@@ -1623,6 +1634,13 @@ function openSettings() {
 /* ============================================================
    Démarrage
    ============================================================ */
+
+// Chaque action a son son : petit « toc » doux sur tous les boutons, onglets et cases
+document.addEventListener("click", (e) => {
+  const el = e.target.closest("button, a, label, input[type=checkbox], [role=button], [data-day], [data-stage]");
+  if (!el || el.closest("[data-quiet]") || el.disabled) return;
+  bell(el.closest("#tabs") ? 81 : 88, 0, 0.09, 0.07);
+}, true);
 
 $("#btn-settings").innerHTML = icon("sliders");
 document.querySelectorAll("[data-icon]").forEach((el) => (el.innerHTML = icon(el.dataset.icon)));

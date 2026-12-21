@@ -182,6 +182,11 @@ const gsfx = {
   whoosh() { noiseBurst(0.35, { f0: 600, f1: 4200, q: 0.7, vol: 0.2 }); },
   rip() { noiseBurst(0.08 + Math.random() * 0.08, { f0: 2200 + Math.random() * 1500, f1: 1200, q: 1.4, vol: 0.16 }); },
   thud() { noiseBurst(0.22, { f0: 260, f1: 90, q: 1, vol: 0.5, type: "lowpass" }); bell(43, 0, 0.25, 0.12); },
+  // Grelots + froissement de papier quand le cadeau bouge
+  jingle(vol = 1) {
+    noiseBurst(0.25, { f0: 3000, f1: 1800, q: 0.9, vol: 0.07 * vol });
+    for (let i = 0; i < 7; i++) bell(pick([93, 96, 98, 100, 103]), i * 0.045 + Math.random() * 0.02, 0.22, 0.05 * vol);
+  },
 };
 
 /* ---------- Décor ---------- */
@@ -226,7 +231,10 @@ function drawCountdown() {
     `<div class="cd-hints">${hints.length ? hints.map((h, i) => `<p class="cd-hint"><span>Indice ${i + 1}</span>${esc(h.text)}</p>`).join("") : ""}
       ${next ? `<p class="cd-next">${hints.length ? "Prochain indice" : "Premier indice"} : ${esc(fmtNext)}</p>` : ""}</div>`);
   const box = $(".cd-box", GIFT);
-  box.onclick = () => { sfx.unlock(); box.classList.remove("shake"); void box.offsetWidth; box.classList.add("shake"); gsfx.thud(); buzz(30); };
+  box.onclick = () => { sfx.unlock(); box.classList.remove("shake"); void box.offsetWidth; box.classList.add("shake"); gsfx.thud(); gsfx.jingle(1.4); buzz(30); };
+  // L'animation « wiggle » dure 3,2 s et secoue la boîte à 74 % : on fait sonner les grelots au même moment
+  let jt = setTimeout(function ring() { if (audioCtx && audioCtx.state === "running") gsfx.jingle(); jt = setTimeout(ring, 3200); }, 2370);
+  giftCleanup.push(() => clearTimeout(jt));
   const tick = () => {
     const left = Math.max(0, target - Date.now());
     if (left <= 0 && !forced) { clearInterval(cdTimer); bell(84, 0, 1, 0.2); setTimeout(() => { GIFT.innerHTML = ""; giftShow(); }, 400); return; }
@@ -501,6 +509,7 @@ function drawBox() {
     lid.classList.remove("strain");
     void lid.getBoundingClientRect();
     lid.classList.add("strain");
+    gsfx.jingle(0.8);
     holder.classList.remove("shake");
     void holder.offsetWidth;
     holder.classList.add("shake");
@@ -536,7 +545,7 @@ function repDone(n, total = 5) {
   dots.forEach((d, i) => d.classList.toggle("on", i < n));
   const mini = $(".mini-box", GIFT);
   if (mini) { mini.classList.remove("jolt"); void mini.offsetWidth; mini.classList.add("jolt"); mini.style.setProperty("--lift", `${n * 3}px`); }
-  sfx.rep();
+  if (n >= total) sfx.success(); else { bell(67 + n * 3, 0, 0.3, 0.24); bell(79 + n * 3, 0.07, 0.35, 0.16); }
   buzz(25);
   say(["Une", "Deux", "Trois", "Quatre", "Cinq !"][n - 1] || String(n));
   if (n >= total) {
@@ -806,3 +815,47 @@ function drawIntro() {
 
 // Premier affichage : app.js a déjà appelé render() avant que ce fichier soit chargé
 if (!state.startedAt) giftShow();
+
+/* ---------- Écran « Monte le son » (une fois par jour) ----------
+   Un site ne peut pas lire le volume ni le mode silencieux : on fait écouter un petit air
+   et on ne continue que si Damien confirme l'entendre. */
+function soundGate(force = false) {
+  const key = "calldam.soundok";
+  if (!force && localStorage.getItem(key) === today()) return;
+  const g = document.createElement("div");
+  g.className = "sound-gate";
+  g.setAttribute("data-quiet", "");
+  g.innerHTML = `<div class="sg-in">
+      <div class="sg-ico">${icon("music")}</div>
+      <h1>Monte le son</h1>
+      <p>Coupe le mode silencieux et monte le volume : ici, tout se fait en musique.</p>
+      <button class="btn" id="sg-play">Lancer la musique</button>
+      <button class="btn sun" id="sg-ok" hidden>J'entends la musique !</button>
+      <button class="btn ghost light" id="sg-again" hidden>Je n'entends rien : rejouer</button>
+    </div>`;
+  document.body.appendChild(g);
+  const play = () => {
+    state.settings.sound = true;
+    sfx.unlock();
+    const tune = [[79, 3], [81, 1], [79, 2], [76, 6]];
+    let t = 0;
+    for (const [m, l] of tune) { musicBox(m, t, 1.2, 0.14); t += l * 0.2; }
+    setTimeout(() => gsfx.jingle(1.2), t * 1000 + 100);
+    $("#sg-play", g).hidden = true;
+    setTimeout(() => { $("#sg-ok", g).hidden = false; $("#sg-again", g).hidden = false; }, 900);
+  };
+  $("#sg-play", g).onclick = play;
+  $("#sg-again", g).onclick = play;
+  $("#sg-ok", g).onclick = () => {
+    state.settings.sound = true; save();
+    localStorage.setItem(key, today());
+    bell(84, 0, 0.5, 0.18); bell(91, 0.08, 0.6, 0.14);
+    g.classList.add("out");
+    setTimeout(() => g.remove(), 350);
+  };
+}
+{
+  const q = new URLSearchParams(location.search);
+  if (q.get("try") === "son") soundGate(true);
+  else if (!SANDBOX) soundGate();
+}

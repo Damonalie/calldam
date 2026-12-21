@@ -97,11 +97,13 @@ function simPanel(flag) {
   const nextDay = (n = 1) => { const d = new Date(Date.now() + n * DAY); d.setHours(18, 0, 0, 0); setNow(d.getTime()); };
   const preXmas = (iso) => { localStorage.removeItem("calldam.sim"); setNow(new Date(iso).getTime()); reload(); };
 
-  const btn = document.createElement("button");
-  btn.className = "sim-btn"; btn.innerHTML = icon("sliders"); btn.setAttribute("aria-label", "Simulation");
+  // Le badge « Simu » en haut sert de bouton : rien ne masque le contenu
+  const btn = flag;
+  flag.classList.add("sim-flag"); flag.setAttribute("role", "button");
+  flag.textContent += " ▾";
   const box = document.createElement("div");
   box.className = "sim-box"; box.hidden = true;
-  document.body.append(btn, box);
+  document.body.append(box);
   const draw = () => {
     const st = STAGES[Math.min(state.pos.stage, STAGES.length - 1)];
     const where = !state.startedAt ? "Cadeau pas encore ouvert"
