@@ -20,7 +20,7 @@ async function call(body) {
 const SLOTS = [{ id: "start", title: "Noël (ouverture du cadeau)" }, ...STAGES.map((s, i) => ({ id: s.id, title: `Palier ${i + 1} validé · ${s.title}` }))];
 const KINDS = {
   seance: "Séance", test: "Test", express: "Séance express", repos: "Repos actif", badge: "Badge", photo: "Photo",
-  vacances_on: "Mode vacances activé", vacances_off: "Fin des vacances", cadeau: "Cadeau", materiel: "Matériel", message_lu: "Message lu",
+  vacances_on: "Mode vacances activé", vacances_off: "Fin des vacances", cadeau: "Cadeau", materiel: "Matériel", message_lu: "Message lu", record: "Record",
 };
 const fmt = (d) => new Date(d).toLocaleString("fr-FR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 function describe(e) {
@@ -32,7 +32,8 @@ function describe(e) {
     case "photo": return `Photo ${p.milestone} · ${p.passed ? "validée" : p.verdict || "à revoir"}`;
     case "cadeau": return `Cadeau : étape ${p.step}${p.n ? ` (${p.n} pompes)` : ""}`;
     case "materiel": return `Matériel ${p.k === "par" ? "parallettes" : "barre"} : ${p.ok ? (p.trust ? "validé sur parole" : "validé par Claude") : "non reconnu"}`;
-    case "message_lu": return `A lu ton message « ${p.id} »`;
+    case "message_lu": return /^w\d+$/.test(p.id) ? "A lu le mot du coach" : `A lu ton message « ${p.id} »`;
+    case "record": return `Record : ${p.name || p.ex} ${p.value} s`;
     default: return KINDS[e.kind] || e.kind;
   }
 }
@@ -67,6 +68,10 @@ async function load() {
     catch (e) { out.textContent = e.message; }
   }));
 
+  const wk = data.weekly || [];
+  $("#weekly").innerHTML = wk.length
+    ? wk.map((w) => `<div class="ev"><time>${fmt(w.created_at)}</time><span>${esc(w.body)}</span></div>`).join("")
+    : `<p class="muted small">Le premier arrivera après une semaine d'entraînement.</p>`;
   $("#events").innerHTML = events.length
     ? events.slice(0, 120).map((e) => `<div class="ev"><time>${fmt(e.created_at)}</time><span>${esc(describe(e))}</span></div>`).join("")
     : `<p class="muted small">Rien pour l'instant.</p>`;

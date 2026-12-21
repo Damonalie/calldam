@@ -436,3 +436,18 @@ body:not(.gifting) .snow { display: none; }
 @keyframes snowfall { to { transform: translate(30px, 105dvh); } }
 @media (prefers-reduced-motion: reduce) { .snow, .opening .rays { display: none; } }
 .bcell .bn { flex: none; line-height: 1.2; }
+
+/* Aides en direct : capteur dos et caméra */
+.sens-pick { margin: 0 0 1dvh; }
+.sens-pick .chip { font-size: .85rem; }
+.sens-badge { align-self: center; margin: .3dvh auto; padding: .4dvh 14px; border-radius: 20px; background: var(--accent-soft); color: var(--accent); font-weight: 600; font-size: .9rem; text-align: center; width: max-content; }
+.sens-badge.ok { background: #dff5e7; color: #1f7a45; }
+.sens-badge.ko { background: var(--warn-soft); color: var(--warn); }
+.runner-fig.live { position: relative; border-radius: var(--radius); overflow: hidden; background: #000; max-height: 46dvh; min-height: 30dvh; }
+.live-mirror { position: absolute; inset: 0; transform: scaleX(-1); }
+.live-mirror video, .live-mirror canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.live-cue { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); padding: 6px 14px; border-radius: 20px; background: rgba(20, 16, 40, .7); color: #fff; font-weight: 600; white-space: nowrap; max-width: 94%; overflow: hidden; text-overflow: ellipsis; }
+.live-cue:empty { display: none; }
+.live-cue.ok { background: rgba(31, 122, 69, .85); }
+.live-cue.ko { background: rgba(184, 100, 42, .9); }
+.sens-sum { color: var(--accent); display: flex; justify-content: center; align-items: center; gap: 6px; }

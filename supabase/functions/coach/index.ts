@@ -1,6 +1,7 @@
 // Lien entre Damien et Thibaut : messages cachés par palier et suivi des progrès.
-// Secret requis : COACH_CODE (code d'accès de la page coach).
+// Secrets requis : COACH_CODE (page coach et Home Assistant), ANTHROPIC_API_KEY (mot du coach hebdomadaire).
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import Anthropic from "npm:@anthropic-ai/sdk";
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const CORS = {
@@ -14,6 +15,93 @@ const json = (body: unknown, status = 200) =>
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 const CODE = Deno.env.get("COACH_CODE") ?? "";
 const STAGE_RE = /^[a-zA-Z0-9_]{1,20}$/;
+const anthropic = new Anthropic({ apiKey: Deno.env.get("ANTHROPIC_API_KEY") });
+const WEEK = 7 * 24 * 3600 * 1000;
+const SESSION_KINDS = ["seance", "test", "express", "repos"];
+const parisDay = (d: Date) => d.toLocaleDateString("fr-CA", { timeZone: "Europe/Paris" });
+
+type Ev = { id?: number; created_at: string; kind: string; payload: Record<string, any> };
+
+// Mot du coach : rédigé par Claude une fois par semaine à partir des 7 derniers jours
+async function ensureWeekly() {
+  const { data: last } = await db.from("coach_weekly").select("id, created_at, body").order("created_at", { ascending: false }).limit(1);
+  const prev = last?.[0];
+  if (prev && Date.now() - new Date(prev.created_at).getTime() < WEEK) return prev;
+  const since = new Date(Date.now() - WEEK).toISOString();
+  const { data: evs } = await db.from("progress_events").select("created_at, kind, payload").gte("created_at", since).order("created_at");
+  const events = (evs ?? []) as Ev[];
+  if (!events.some((e) => SESSION_KINDS.includes(e.kind))) return prev ?? null;
+  // Pas de premier message avant une semaine d'utilisation
+  if (!prev) {
+    const { data: first } = await db.from("progress_events").select("created_at").order("created_at").limit(1);
+    if (!first?.[0] || Date.now() - new Date(first[0].created_at).getTime() < WEEK - 12 * 3600 * 1000) return null;
+  }
+  const lines = events.filter((e) => e.kind !== "cadeau" && e.kind !== "message_lu").slice(-80)
+    .map((e) => `${e.created_at.slice(0, 10)} ${e.kind} ${JSON.stringify({ ...e.payload, snap: undefined })}`);
+  const snap = [...events].reverse().find((e) => e.payload?.snap)?.payload.snap ?? {};
+  const prompt = `Tu es le coach de Damien dans Calldam, une appli de callisthénie (programme quotidien de 5 minutes sur parallettes : L-sit, puis tuck planche, puis full planche).
+Voici son journal des 7 derniers jours (une ligne par événement : date, type, détails) :
+${lines.join("\n")}
+État actuel : ${JSON.stringify(snap)}
+
+Écris le « mot du coach » de la semaine : 3 à 4 phrases en français, en tutoyant, chaleureuses et concrètes. Appuie-toi sur ses vrais chiffres (régularité, tests, records, ressentis) et termine par un objectif simple pour la semaine qui vient. Si la semaine a été creuse, encourage sans culpabiliser.
+Le texte sera aussi lu à voix haute : pas d'émoji, pas de liste, pas de mise en forme, pas de signature.`;
+  try {
+    const res = await anthropic.messages.create({
+      model: "claude-opus-5-5",
+      max_tokens: 2000,
+      output_config: { effort: "low" },
+      messages: [{ role: "user", content: prompt }],
+    });
+    if (res.stop_reason === "refusal") return prev ?? null;
+    const body = res.content.filter((b) => b.type === "text").map((b) => (b as { text: string }).text).join("").trim();
+    if (!body) return prev ?? null;
+    const { data } = await db.from("coach_weekly").insert({ body: body.slice(0, 2000) }).select("id, created_at, body").single();
+    return data ?? prev ?? null;
+  } catch (e) {
+    console.error(e);
+    return prev ?? null;
+  }
+}
+
+function describe(e: Ev) {
+  const p = e.payload ?? {};
+  if (e.kind === "test" && p.passed) return `Damien a validé le palier ${p.stage_num ?? ""}, ${p.stage_title ?? ""}. Bravo !`;
+  if (e.kind === "badge") return `Damien a gagné ${(p.names ?? p.ids ?? []).length > 1 ? "les badges" : "le badge"} ${(p.names ?? p.ids ?? []).join(", ")}.`;
+  if (e.kind === "record") return `Nouveau record pour Damien : ${p.name ?? p.ex}, ${p.value} secondes.`;
+  return "";
+}
+
+// État résumé pour Home Assistant
+async function status() {
+  const { data } = await db.from("progress_events").select("id, created_at, kind, payload").order("created_at", { ascending: false }).limit(300);
+  const evs = (data ?? []) as Ev[];
+  const snap = evs.find((e) => e.payload?.snap)?.payload.snap ?? {};
+  const lastSession = evs.find((e) => SESSION_KINDS.includes(e.kind));
+  const now = new Date();
+  const today = parisDay(now);
+  const hl = evs.find((e) => (e.kind === "test" && e.payload?.passed) || e.kind === "badge" || e.kind === "record");
+  const weekly = await ensureWeekly();
+  const since = new Date(Date.now() - WEEK).toISOString();
+  return {
+    stage_num: (snap.stage ?? 0) + 1,
+    stage_title: snap.stage_title ?? "",
+    week: (snap.week ?? 0) + 1,
+    streak: snap.streak ?? 0,
+    sessions: snap.sessions ?? 0,
+    sessions_7d: evs.filter((e) => e.created_at >= since && SESSION_KINDS.includes(e.kind)).length,
+    badges: snap.badges ?? 0,
+    vacation: !!snap.vacation,
+    next_session: snap.next ?? "",
+    done_today: !!lastSession && parisDay(new Date(lastSession.created_at)) === today,
+    last_session_at: lastSession?.created_at ?? null,
+    days_since_session: lastSession ? Math.floor((now.getTime() - new Date(lastSession.created_at).getTime()) / 864e5) : null,
+    highlight_id: hl?.id ?? 0,
+    highlight_text: hl ? describe(hl) : "",
+    weekly_id: weekly?.id ?? 0,
+    weekly_text: weekly?.body ?? "",
+  };
+}
 
 function sameCode(a: string) {
   if (!CODE || typeof a !== "string" || a.length !== CODE.length) return false;
@@ -51,14 +139,21 @@ Deno.serve(async (req) => {
     return json({ ok: true });
   }
 
-  // --- Côté Thibaut (page coach) ---
+  if (action === "weekly") {
+    const w = await ensureWeekly();
+    return json(w ? { id: w.id, body: w.body, created_at: w.created_at } : {});
+  }
+
+  // --- Côté Thibaut (page coach, Home Assistant) ---
   if (!sameCode(String(body.code ?? ""))) return json({ error: "Code incorrect" }, 401);
+  if (action === "status") return json(await status());
   if (action === "admin_get") {
-    const [m, e] = await Promise.all([
+    const [m, e, w] = await Promise.all([
       db.from("coach_messages").select("stage_id, body, updated_at"),
       db.from("progress_events").select("created_at, kind, payload").order("created_at", { ascending: false }).limit(300),
+      db.from("coach_weekly").select("created_at, body").order("created_at", { ascending: false }).limit(8),
     ]);
-    return json({ messages: m.data ?? [], events: e.data ?? [] });
+    return json({ messages: m.data ?? [], events: e.data ?? [], weekly: w.data ?? [] });
   }
   if (action === "admin_set") {
     const stage = String(body.stage_id ?? "");
@@ -69,6 +164,7 @@ Deno.serve(async (req) => {
   }
   if (action === "admin_clear_events") {
     await db.from("progress_events").delete().gte("id", 0);
+    await db.from("coach_weekly").delete().gte("id", 0);
     return json({ ok: true });
   }
   return json({ error: "Action inconnue" }, 400);

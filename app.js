@@ -23,7 +23,7 @@ function defaultState() {
     badges: {},
     photos: {},
     early: 0,
-    settings: { sound: true, voice: true },
+    settings: { sound: true, voice: true, sensor: "off" },
     gift: { step: "ribbons", equip: {} }, // déballage au premier lancement
     msgs: {},                           // messages de Thibaut débloqués : id -> { body, read }
     teasers: [],                        // paliers qui cachent un message
@@ -243,7 +243,7 @@ function completeSession(s, { feeling, repeat = false, results = null }) {
   save();
   checkBadges();
   logEvent(s.type === "T" ? "test" : s.type === "X" ? "express" : s.type === "R" ? "repos" : "seance",
-    { type: s.type, feeling, results: results || undefined, passed: entry.passed, early: s.early || undefined });
+    { type: s.type, feeling, results: results || undefined, passed: entry.passed, early: s.early || undefined, stage_num: s.stageIndex + 1, stage_title: s.stage.title });
   if (outcome === "passed") syncMessages();
   return outcome;
 }
@@ -318,7 +318,7 @@ function checkBadges() {
   if (got.length) {
     save();
     const b = BADGES.find((x) => x.id === got[0]);
-    logEvent("badge", { ids: got });
+    logEvent("badge", { ids: got, names: got.map((id) => BADGES.find((x) => x.id === id)?.name) });
     setTimeout(() => { sfx.badge(); toast(`Nouveau badge : ${got.map((id) => BADGES.find((x) => x.id === id)?.name).join(", ")}`, medalSVG(b, true)); }, 400);
   }
   return got;
@@ -576,7 +576,9 @@ async function coachCall(body, ms = 8000) {
   } finally { clearTimeout(t); }
 }
 function snapshot() {
-  return { stage: state.pos.stage, week: state.pos.week, day: state.pos.day, streak: streak(), sessions: sessionsDone(), badges: Object.keys(state.badges).length };
+  const snap = { stage: state.pos.stage, week: state.pos.week, day: state.pos.day, streak: streak(), sessions: sessionsDone(), badges: Object.keys(state.badges).length, vacation: onVacation() };
+  try { snap.stage_title = STAGES[Math.min(state.pos.stage, STAGES.length - 1)].title; snap.next = todaySession().title; } catch {}
+  return snap;
 }
 function logEvent(kind, data = {}) {
   if (!COACH_URL) return;
@@ -589,8 +591,10 @@ function logEvent(kind, data = {}) {
   } catch {}
 }
 const MSG_TITLES = { start: "Joyeux Noël" };
+const msgFrom = (id) => (id[0] === "w" && /^w\d+$/.test(id) ? "ton coach" : CONFIG.giftFrom);
 function msgTitle(id) {
   if (MSG_TITLES[id]) return MSG_TITLES[id];
+  if (/^w\d+$/.test(id)) return "Le mot de la semaine";
   const k = STAGES.findIndex((s) => s.id === id);
   return k >= 0 ? `Palier ${k + 1} validé · ${STAGES[k].title}` : id;
 }
@@ -606,6 +610,11 @@ async function syncMessages() {
         if (!old || old.body !== m.body) state.msgs[m.stage_id] = { body: m.body, read: m.stage_id === "start" ? (old ? old.read : !!state.startedAt) : false };
       }
     }
+    const w = await coachCall({ action: "weekly" }).catch(() => ({}));
+    if (w && w.id && !state.msgs["w" + w.id]) {
+      state.msgs["w" + w.id] = { body: w.body, read: false, date: (w.created_at || "").slice(0, 10) };
+      Object.keys(state.msgs).filter((k) => k[0] === "w").sort((a, b) => +b.slice(1) - +a.slice(1)).slice(4).forEach((k) => delete state.msgs[k]);
+    }
     save();
     if (state.startedAt && overlay.hidden && !RUN) render();
   } catch {}
@@ -620,10 +629,11 @@ function openLetter(id) {
   m.read = true;
   save();
   sfx.success();
-  openOverlay(`<div class="runner-top"><span class="kicker">Message de ${esc(CONFIG.giftFrom)}</span><button class="icon-btn" id="x">${icon("close")}</button></div>
+  openOverlay(`<div class="runner-top"><span class="kicker">Message de ${esc(msgFrom(id))}</span><button class="icon-btn" id="x">${icon("close")}</button></div>
     <div class="letter"><div class="env">${ENVELOPE}</div><h2 class="center">${esc(msgTitle(id))}</h2>
-    <div class="letter-body">${esc(m.body).replace(/\n/g, "<br>")}</div><p class="from">${esc(CONFIG.giftFrom)}</p></div>`,
+    <div class="letter-body">${esc(m.body).replace(/\n/g, "<br>")}</div><p class="from">${esc(/^w\d+$/.test(id) ? "Ton coach Calldam" : CONFIG.giftFrom)}</p></div>`,
     `<button class="btn" id="btn-letter-ok">Merci !</button>`);
+  if (/^w\d+$/.test(id)) setTimeout(() => say(m.body), 700);
   $("#x").onclick = closeOverlay;
   $("#btn-letter-ok").onclick = closeOverlay;
   logEvent("message_lu", { id });
@@ -682,7 +692,7 @@ function todayView() {
   const pm = pendingMilestone();
   const um = unreadMsg();
   if (um) {
-    html += `<div class="card accent banner"><div class="ban-ic">${icon("letter")}</div><div><h3>Un message de ${esc(CONFIG.giftFrom)}</h3><p class="small">${um === "start" ? "Pour bien commencer." : "Débloqué en validant ton palier."}</p></div>
+    html += `<div class="card accent banner"><div class="ban-ic">${icon("letter")}</div><div><h3>${/^w\d+$/.test(um) ? "Le mot du coach" : `Un message de ${esc(CONFIG.giftFrom)}`}</h3><p class="small">${um === "start" ? "Pour bien commencer." : /^w\d+$/.test(um) ? "Ton bilan de la semaine." : "Débloqué en validant ton palier."}</p></div>
       <button class="btn" id="btn-letter" data-msg="${esc(um)}">Lire</button></div>`;
   } else if (onVacation()) {
     html += `<div class="card warn banner"><div><h3>Mode vacances</h3><p class="small">Ta série est en pause, rien n'est perdu.</p></div>
@@ -852,7 +862,7 @@ function progressView() {
   const photos = Object.entries(MILESTONES).filter(([k]) => state.photos[k] && state.photos[k].thumb)
     .map(([k, m]) => `<button class="th ${state.photos[k].passed ? "ok" : ""}" data-photo="${k}" style="background:none;border:0;padding:0"><img src="${state.photos[k].thumb}" alt="">${esc(EXERCISES[m.ex].name.split(" ")[0])}</button>`).join("");
   const done = Object.keys(state.stagePassed).length;
-  const letters = Object.keys(state.msgs).map((k) => `<button class="chip ${state.msgs[k].read ? "" : "on"}" data-msg="${esc(k)}">${icon("letter")} ${esc(k === "start" ? "Noël" : `Palier ${STAGES.findIndex((s) => s.id === k) + 1}`)}</button>`).join("");
+  const letters = Object.keys(state.msgs).map((k) => `<button class="chip ${state.msgs[k].read ? "" : "on"}" data-msg="${esc(k)}">${icon("letter")} ${esc(k === "start" ? "Noël" : /^w\d+$/.test(k) ? `Sem. ${state.msgs[k].date ? fmtDate(state.msgs[k].date) : ""}` : `Palier ${STAGES.findIndex((s) => s.id === k) + 1}`)}</button>`).join("");
   return `<h1 style="flex:none;margin:0">Progrès</h1>
     <div class="stats">
       <div class="stat"><b>${done}/${STAGES.length}</b><span>paliers</span></div>
@@ -869,7 +879,7 @@ function progressView() {
       ${lastTest ? `<div class="kicker" style="margin-top:1.2dvh">Dernier test · ${fmtDate(lastTest.date)}</div>
         <p class="small" style="margin:0">${esc(STAGES[lastTest.stage].title)} : ${Object.entries(lastTest.results).map(([k, v]) => `${esc(EXERCISES[k].name)} ${v} s`).join(", ")} ${lastTest.passed ? icon("check","inl") : "· à retenter"}</p>` : ""}
       ${photos ? `<div class="kicker" style="margin-top:1.2dvh">Tests photo</div><div class="thumbs">${photos}</div>` : ""}
-      ${letters ? `<div class="kicker" style="margin-top:1.2dvh">Messages de ${esc(CONFIG.giftFrom)}</div><div class="row letters">${letters}</div>` : ""}
+      ${letters ? `<div class="kicker" style="margin-top:1.2dvh">Messages</div><div class="row letters">${letters}</div>` : ""}
     </div>`;
 }
 
@@ -1039,6 +1049,7 @@ function quitRunner() {
     return;
   }
   clearTick();
+  if (typeof sensorStop === "function") sensorStop();
   RUN = null;
   keepAwake(false);
   closeOverlay();
@@ -1158,6 +1169,7 @@ function renderRunner() {
 
   openOverlay(top, bottom);
   bindRunner();
+  if (typeof sensorAfterRender === "function") sensorAfterRender();
 }
 
 function bindRunner() {
@@ -1200,7 +1212,10 @@ function bindRunner() {
 function endSession(feeling, repeat) {
   const day = RUN.day;
   const results = day.type === "T" ? RUN.results : null;
-  if (results) for (const [ex, v] of Object.entries(results)) state.records[ex] = Math.max(state.records[ex] || 0, v);
+  if (results) for (const [ex, v] of Object.entries(results)) {
+    if (v > (state.records[ex] || 0) && state.records[ex]) logEvent("record", { ex, name: EXERCISES[ex].name, value: v });
+    state.records[ex] = Math.max(state.records[ex] || 0, v);
+  }
   RUN = null;
   keepAwake(false);
   const outcome = completeSession(day, { feeling, repeat, results });

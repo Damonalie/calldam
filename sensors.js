@@ -1,0 +1,246 @@
+/* Calldam : aides en direct pendant les tenues.
+   - Capteur dos : le téléphone posé à plat sur le bas du dos (ou les cuisses en L-sit) bipe quand c'est horizontal.
+   - Caméra : détection de posture sur le téléphone (MediaPipe, hors ligne), conseils à la voix. */
+"use strict";
+
+// Exercices concernés et règles de posture pour la caméra
+const SENSOR_RULES = {
+  lsit: { arms: true, legs: true, lsit: true },
+  lean: { arms: true, line: true },
+  tuckAssist: { arms: true, torso: 25 },
+  frog: { torso: 25 },
+  tuck: { arms: true, torso: 20 },
+  adv: { arms: true, torso: 15 },
+  oneLeg: { arms: true, torso: 15 },
+  straddleLean: { arms: true, line: true },
+  straddle: { arms: true, torso: 12, line: true },
+  full: { arms: true, torso: 12, line: true, legs: true },
+  tuckFL: { arms: true, torso: 20 },
+};
+const TILT_EX = new Set(["lsit", "tuck", "adv", "oneLeg", "straddle", "full", "tuckFL", "lean", "straddleLean"]);
+const SENS = { mode: "off", stream: null, video: null, canvas: null, raf: 0, model: null, loading: false, tilt: null, last: {}, lastSay: 0, goodSince: 0, praised: false, bad: null, badSince: 0, beep: 0 };
+
+let poseModel = null;
+async function loadPose(status) {
+  if (poseModel) return poseModel;
+  status("Chargement du détecteur de mouvement… (20 Mo, une seule fois)");
+  const vision = await import("./vendor/vision_bundle.mjs");
+  const files = await vision.FilesetResolver.forVisionTasks(new URL("./vendor/wasm", location.href).href);
+  const opts = (delegate) => ({ baseOptions: { modelAssetPath: new URL("./vendor/pose_landmarker_lite.task", location.href).href, delegate }, runningMode: "VIDEO", numPoses: 1 });
+  try { poseModel = await vision.PoseLandmarker.createFromOptions(files, opts("GPU")); }
+  catch { poseModel = await vision.PoseLandmarker.createFromOptions(files, opts("CPU")); }
+  return poseModel;
+}
+
+const sensorEx = () => { const st = RUN && stepAt(RUN.i); return st && st.b.kind !== "reps" ? st.b.ex : null; };
+const sensorActivePhase = () => RUN && ["hold", "testRun"].includes(RUN.phase);
+const camPhases = ["prep", "hold", "testReady", "testRun", "testRest", "rest"];
+function sensorEligible(ex, mode) {
+  if (!ex) return false;
+  return mode === "cam" ? !!SENSOR_RULES[ex] : mode === "tilt" ? TILT_EX.has(ex) : false;
+}
+
+function sensorStop() {
+  cancelAnimationFrame(SENS.raf);
+  SENS.raf = 0;
+  if (SENS.stream) SENS.stream.getTracks().forEach((t) => t.stop());
+  SENS.stream = null;
+  if (SENS.tilt) window.removeEventListener("deviceorientation", SENS.tilt);
+  SENS.tilt = null;
+  clearInterval(SENS.beep);
+  SENS.beep = 0;
+}
+
+function sensorChips(ex) {
+  const m = state.settings.sensor || "off";
+  const opts = [["off", "Sans aide"], ...(TILT_EX.has(ex) ? [["tilt", "Capteur dos"]] : []), ...(SENSOR_RULES[ex] ? [["cam", "Caméra"]] : [])];
+  if (opts.length < 2) return "";
+  const help = m === "tilt" ? (ex === "lsit" ? "Pose le téléphone à plat sur tes cuisses, écran vers le haut : il bipe doucement tant que tes jambes sont à l'horizontale." : "Pose le téléphone à plat sur le bas de ton dos, haut du téléphone vers ta tête : il bipe doucement tant que tu es à l'horizontale.")
+    : m === "cam" ? "Pose le téléphone debout à 2 m, de profil : la caméra suit ta posture et te corrige à la voix. Rien ne quitte le téléphone." : "";
+  return `<div class="sens-pick"><div class="row" style="gap:6px">${opts.map(([k, l]) => `<button class="chip ${m === k ? "on" : ""}" data-sens="${k}">${l}</button>`).join("")}</div>
+    ${help ? `<p class="tiny muted" style="margin:.5dvh 0 0">${help}</p>` : ""}</div>`;
+}
+
+async function sensorSetMode(m) {
+  if (m === "tilt" && typeof DeviceOrientationEvent !== "undefined" && typeof DeviceOrientationEvent.requestPermission === "function") {
+    // iPhone : autorisation obligatoire. Ailleurs on continue, le badge dira s'il n'y a pas de signal.
+    try { await DeviceOrientationEvent.requestPermission(); } catch {}
+  }
+  state.settings.sensor = m;
+  save();
+  if (m !== "cam") sensorStop();
+  renderRunner();
+}
+
+// Appelé après chaque affichage du lecteur de séance
+function sensorAfterRender() {
+  if (!RUN) return;
+  const mode = state.settings.sensor || "off";
+  const ex = sensorEx();
+  if (RUN.phase === "finish") {
+    sensorStop();
+    const s = RUN.sens;
+    if (s && s.total > 20) {
+      const pct = Math.round((s.ok / s.total) * 100);
+      const h = $("#overlay h1");
+      if (h) h.insertAdjacentHTML("afterend", `<p class="center small sens-sum">${icon(s.kind === "cam" ? "camera" : "eye")} ${s.kind === "cam" ? "Posture correcte" : "Horizontal"} ${pct} % du temps de tenue</p>`);
+    }
+    return;
+  }
+  if (RUN.phase === "intro" && ex) {
+    const go = $("#btn-intro-go");
+    if (go) {
+      go.insertAdjacentHTML("beforebegin", sensorChips(ex));
+      document.querySelectorAll("[data-sens]").forEach((b) => (b.onclick = () => sensorSetMode(b.dataset.sens)));
+    }
+  }
+  if (!sensorEligible(ex, mode)) { if (mode === "cam" && !camPhases.includes(RUN.phase)) sensorStop(); return; }
+  if (mode === "tilt") return tiltRun(ex);
+  if (mode === "cam" && camPhases.includes(RUN.phase)) camRun(ex);
+}
+
+/* ---------- Capteur dos (accéléromètre / orientation) ---------- */
+function tiltRun(ex) {
+  if (!SENS.tilt) {
+    SENS.tilt = (e) => { SENS.last = { beta: e.beta, gamma: e.gamma, t: Date.now() }; };
+    window.addEventListener("deviceorientation", SENS.tilt);
+  }
+  clearInterval(SENS.beep);
+  if (!sensorActivePhase()) return;
+  RUN.sens = RUN.sens || { ok: 0, total: 0, kind: "tilt" };
+  const fig = $("#overlay .runner-fig");
+  if (fig) fig.insertAdjacentHTML("afterend", `<div class="sens-badge" id="sens-b">Capteur dos</div>`);
+  SENS.bad = null; SENS.badSince = 0;
+  SENS.beep = setInterval(() => {
+    if (!RUN || !sensorActivePhase() || RUN.paused) return;
+    const { beta, gamma, t } = SENS.last;
+    const b = $("#sens-b");
+    if (beta == null || Date.now() - t > 1500) { if (b) b.textContent = "Capteur sans signal"; return; }
+    const tol = ex === "lsit" ? 12 : 10;
+    const level = Math.abs(beta) <= tol && Math.abs(gamma) <= 14;
+    RUN.sens.total++;
+    if (level) {
+      RUN.sens.ok++;
+      SENS.bad = null;
+      bell(91, 0, 0.09, 0.05);
+      if (b) { b.textContent = "Horizontal"; b.className = "sens-badge ok"; }
+    } else {
+      // Haut du téléphone vers la tête : beta < 0 = tête plus basse que les hanches
+      const msg = ex === "lsit" ? (beta > 0 ? "Lève les jambes" : "Baisse un peu les jambes")
+        : Math.abs(gamma) > 14 ? "Reste bien droit, tu penches" : beta < 0 ? "Hanches trop hautes" : "Remonte les hanches";
+      if (b) { b.textContent = msg; b.className = "sens-badge ko"; }
+      if (SENS.bad !== msg) { SENS.bad = msg; SENS.badSince = Date.now(); }
+      if (Date.now() - SENS.badSince > 700 && Date.now() - SENS.lastSay > 3500) { SENS.lastSay = Date.now(); bell(64, 0, 0.18, 0.12); say(msg); }
+    }
+  }, 250);
+}
+
+/* ---------- Caméra : posture en direct ---------- */
+async function camRun(ex) {
+  const fig = $("#overlay .runner-fig");
+  if (!fig) return;
+  fig.classList.add("live");
+  if (!SENS.video) {
+    SENS.video = document.createElement("video");
+    SENS.video.playsInline = true; SENS.video.muted = true; SENS.video.autoplay = true;
+    SENS.canvas = document.createElement("canvas");
+  }
+  fig.innerHTML = `<div class="live-mirror"></div><div class="live-cue" id="live-cue">${SENS.cue || ""}</div>`;
+  $(".live-mirror", fig).append(SENS.video, SENS.canvas);
+  if (SENS.video.srcObject && SENS.video.paused) SENS.video.play().catch(() => {});
+  SENS.ex = ex;
+  if (sensorActivePhase()) { RUN.sens = RUN.sens || { ok: 0, total: 0, kind: "cam" }; SENS.goodSince = 0; SENS.praised = false; SENS.bad = null; }
+  const cue = (t, cls = "") => { SENS.cue = t; const c = $("#live-cue"); if (c) { c.textContent = t; c.className = "live-cue " + cls; } };
+  if (SENS.stream || SENS.loading) return;
+  SENS.loading = true;
+  try {
+    SENS.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } }, audio: false });
+    SENS.video.srcObject = SENS.stream;
+    await SENS.video.play().catch(() => {});
+    SENS.model = await loadPose((t) => cue(t));
+    cue("Je te vois quand tu es en place");
+  } catch {
+    SENS.loading = false;
+    sensorStop();
+    toast("Caméra ou détecteur indisponible");
+    state.settings.sensor = "off";
+    save();
+    return;
+  } finally { SENS.loading = false; }
+  if (!RUN) return sensorStop();
+  camLoop(cue);
+}
+
+function poseAngle(a, b, c, W, H) {
+  const v1x = (a.x - b.x) * W, v1y = (a.y - b.y) * H, v2x = (c.x - b.x) * W, v2y = (c.y - b.y) * H;
+  const cos = (v1x * v2x + v1y * v2y) / (Math.hypot(v1x, v1y) * Math.hypot(v2x, v2y) || 1);
+  return (Math.acos(Math.max(-1, Math.min(1, cos))) * 180) / Math.PI;
+}
+// Angle d'un segment par rapport à l'horizontale (0 = horizontal), signe : positif si b est plus haut que a
+function slope(a, b, W, H) {
+  const dx = Math.abs(b.x - a.x) * W, dy = (a.y - b.y) * H;
+  return (Math.atan2(dy, dx) * 180) / Math.PI;
+}
+
+function judge(L, ex, W, H) {
+  const r = SENSOR_RULES[ex];
+  const vis = (i) => L[i].visibility ?? 1;
+  const side = vis(11) + vis(13) + vis(15) + vis(23) >= vis(12) + vis(14) + vis(16) + vis(24) ? 0 : 1;
+  const [S, E, Wr, Hp, K, A] = (side ? [12, 14, 16, 24, 26, 28] : [11, 13, 15, 23, 25, 27]).map((i) => L[i]);
+  const idx = side ? [12, 14, 16, 24, 26, 28] : [11, 13, 15, 23, 25, 27];
+  if (vis(idx[0]) < 0.4 || vis(idx[3]) < 0.4) return { msg: "Mets-toi de profil, en entier dans l'image", pts: [S, E, Wr, Hp, K, A], ok: false, unseen: true };
+  const issues = [];
+  if (r.arms && vis(idx[1]) > 0.4 && vis(idx[2]) > 0.4 && poseAngle(S, E, Wr, W, H) < 155) issues.push("Tends les bras");
+  if (r.torso) {
+    const sl = slope(S, Hp, W, H); // >0 : hanches plus hautes que les épaules
+    if (sl > r.torso) issues.push("Hanches trop hautes");
+    else if (sl < -r.torso) issues.push("Remonte les hanches");
+  }
+  if (r.line && vis(idx[5]) > 0.4) {
+    const line = poseAngle(S, Hp, A, W, H);
+    if (line < 158) issues.push(Hp.y < Math.min(S.y, A.y) ? "Rentre le bassin, aligne-toi" : "Gaine, aligne ton corps");
+  }
+  if (r.legs && vis(idx[4]) > 0.4 && vis(idx[5]) > 0.4 && poseAngle(Hp, K, A, W, H) < 160) issues.push("Tends les jambes");
+  if (r.lsit && vis(idx[5]) > 0.4) { const sl = slope(Hp, A, W, H); if (sl < -12) issues.push("Lève les jambes"); }
+  return { msg: issues[0] || "", pts: [S, E, Wr, Hp, K, A], ok: !issues.length };
+}
+
+function camLoop(cue) {
+  const v = SENS.video, cv = SENS.canvas, g = cv.getContext("2d");
+  let lastT = -1;
+  const loop = () => {
+    if (!RUN || !SENS.stream) return;
+    SENS.raf = requestAnimationFrame(loop);
+    if (v.readyState < 2 || v.currentTime === lastT) return;
+    lastT = v.currentTime;
+    const W = v.videoWidth, H = v.videoHeight;
+    if (cv.width !== W) { cv.width = W; cv.height = H; }
+    let res;
+    try { res = SENS.model.detectForVideo(v, performance.now()); } catch { return; }
+    g.clearRect(0, 0, W, H);
+    const L = res && res.landmarks && res.landmarks[0];
+    const active = sensorActivePhase() && !RUN.paused;
+    if (!L) { cue(active ? "Je ne te vois pas" : "Place-toi dans l'image", "ko"); return; }
+    const j = judge(L, SENS.ex, W, H);
+    g.strokeStyle = j.ok ? "rgba(120,220,160,.95)" : "rgba(240,168,104,.95)";
+    g.lineWidth = Math.max(4, W / 110); g.lineCap = "round"; g.lineJoin = "round";
+    const [S, E, Wr, Hp, K, A] = j.pts;
+    g.beginPath(); g.moveTo(Wr.x * W, Wr.y * H); g.lineTo(E.x * W, E.y * H); g.lineTo(S.x * W, S.y * H); g.lineTo(Hp.x * W, Hp.y * H); g.lineTo(K.x * W, K.y * H); g.lineTo(A.x * W, A.y * H); g.stroke();
+    if (!active) { cue(j.unseen ? j.msg : "Prêt quand tu veux", j.unseen ? "ko" : ""); return; }
+    RUN.sens.total++;
+    const now = Date.now();
+    if (j.ok) {
+      RUN.sens.ok++;
+      SENS.bad = null;
+      cue("Bonne posture", "ok");
+      if (!SENS.goodSince) SENS.goodSince = now;
+      if (!SENS.praised && now - SENS.goodSince > 2500 && now - SENS.lastSay > 3000) { SENS.praised = true; SENS.lastSay = now; say(pick(["Parfait, tiens !", "C'est ça !", "Belle ligne !"])); }
+    } else {
+      SENS.goodSince = 0;
+      cue(j.msg, "ko");
+      if (SENS.bad !== j.msg) { SENS.bad = j.msg; SENS.badSince = now; }
+      if (!j.unseen && now - SENS.badSince > 900 && now - SENS.lastSay > 3500) { SENS.lastSay = now; say(j.msg); }
+    }
+  };
+  loop();
+}

@@ -421,18 +421,6 @@ function pushupNose() {
   });
 }
 
-let poseModel = null;
-async function loadPose(status) {
-  if (poseModel) return poseModel;
-  status("Chargement du détecteur de mouvement… (20 Mo, une seule fois)");
-  const vision = await import("./vendor/vision_bundle.mjs");
-  const files = await vision.FilesetResolver.forVisionTasks(new URL("./vendor/wasm", location.href).href);
-  const opts = (delegate) => ({ baseOptions: { modelAssetPath: new URL("./vendor/pose_landmarker_lite.task", location.href).href, delegate }, runningMode: "VIDEO", numPoses: 1 });
-  try { poseModel = await vision.PoseLandmarker.createFromOptions(files, opts("GPU")); }
-  catch { poseModel = await vision.PoseLandmarker.createFromOptions(files, opts("CPU")); }
-  return poseModel;
-}
-
 async function pushupCamera() {
   pushFrame(`<div class="cam-box"><div class="cam-mirror"><video playsinline muted autoplay></video><canvas></canvas></div>
       <div class="cam-hud"><div id="g-count" class="g-count">0</div></div></div>
