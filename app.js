@@ -1,10 +1,13 @@
 "use strict";
 
-/* ---------- État et stockage ---------- */
+/* ============================================================
+   État et stockage
+   ============================================================ */
 
 const STORE_KEY = "calldam.v2";
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 
 function defaultState() {
   return {
@@ -12,11 +15,13 @@ function defaultState() {
     pos: { stage: 0, week: 0, day: 1 }, // position dans le programme
     earlyTest: false,                   // test anticipé demandé
     stagePassed: {},                    // palier -> date de validation
-    history: [],                        // { date, at, stage, week, day, kind, feeling, results, extra }
+    history: [],                        // séances faites
     activity: {},                       // "AAAA-MM-JJ" -> true
-    records: {},                        // exercice -> meilleure tenue (s)
-    badges: {},                         // id -> date
-    photos: {},                         // jalon -> résultat
+    vacation: [],                       // périodes de pause : { from, to }
+    equip: { par: true, bar: true },    // matériel disponible
+    records: {},
+    badges: {},
+    photos: {},
     early: 0,
     settings: { sound: true, voice: true },
   };
@@ -41,26 +46,61 @@ function save() {
 const pad = (n) => String(n).padStart(2, "0");
 const dateKey = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const today = () => dateKey();
-const fmtDate = (k) => { const [y, m, d] = k.split("-"); return `${+d}/${+m}`; };
+const fmtDate = (k) => { const [, m, d] = k.split("-"); return `${+d}/${+m}`; };
 
+/* ---------- Vacances et série ---------- */
+
+const onVacation = () => state.vacation.some((v) => !v.to);
+const inVacation = (k) => state.vacation.some((v) => k >= v.from && (!v.to || k <= v.to));
+function setVacation(on) {
+  if (on && !onVacation()) state.vacation.push({ from: today(), to: null });
+  if (!on) state.vacation.forEach((v) => { if (!v.to) v.to = today(); });
+  save();
+}
+
+// Série : jours consécutifs avec une séance. Les jours de vacances ne cassent pas la série.
 function streak() {
   const d = new Date();
+  const start = state.startedAt ? state.startedAt.slice(0, 10) : today();
   if (!state.activity[dateKey(d)]) d.setDate(d.getDate() - 1);
   let n = 0;
-  while (state.activity[dateKey(d)]) { n++; d.setDate(d.getDate() - 1); }
+  for (let i = 0; i < 3650; i++) {
+    const k = dateKey(d);
+    if (k < start) break;
+    if (state.activity[k]) n++;
+    else if (!inVacation(k)) break;
+    d.setDate(d.getDate() - 1);
+  }
   return n;
+}
+function bestStreak() {
+  const days = Object.keys(state.activity).sort();
+  let best = 0, cur = 0, prev = null;
+  for (const k of days) {
+    if (prev) {
+      const d = new Date(prev); d.setDate(d.getDate() + 1);
+      let gapOk = true;
+      while (dateKey(d) < k) { if (!inVacation(dateKey(d))) { gapOk = false; break; } d.setDate(d.getDate() + 1); }
+      cur = gapOk ? cur + 1 : 1;
+    } else cur = 1;
+    best = Math.max(best, cur);
+    prev = k;
+  }
+  return Math.max(best, streak());
 }
 
 const sessionsDone = () => state.history.filter((h) => !h.extra).length;
 const doneToday = () => state.history.some((h) => h.date === today() && !h.extra);
+const expressToday = () => state.history.some((h) => h.date === today() && h.kind === "X");
 const finished = () => state.pos.stage >= STAGES.length;
 const PHASE1_WEEKS = STAGES.filter((s) => s.phase === 1).reduce((a, s) => a + s.plannedWeeks, 0);
 
-/* ---------- Construction des séances ---------- */
+/* ============================================================
+   Construction des séances
+   ============================================================ */
 
-const DAY_LETTERS = { A: "Planche", B: "Barre et gainage", C: "Mixte", T: "Test", R: "Repos actif" };
+const DAY_LETTERS = { A: "Planche", B: "Barre et gainage", C: "Mixte", T: "Test", R: "Repos actif", X: "Séance express" };
 
-// Type de séance pour une position donnée
 function dayType(pos) {
   const st = STAGES[pos.stage];
   if (pos.day === 7) return "R";
@@ -69,29 +109,63 @@ function dayType(pos) {
 }
 
 function testBlocks(st) {
-  const warm = [H("wrist", 1, 45, 0), R("scap", 1, 10, 20)];
-  return [...warm, ...st.tests.map((t) => T(t.ex, t.target))];
+  return [H("wrist", 1, 45, 0), R("scap", 1, 10, 20), ...st.tests.map((t) => T(t.ex, t.target))];
 }
 
-// Séance pour une position (ou la séance du jour si pos est omis)
+// Adapte une séance au matériel du jour
+const NEEDS_PAR = new Set(["lsit", "support", "lean", "pseudo", "frog", "tuckAssist", "tuck", "adv", "oneLeg", "straddleLean", "straddle", "full"]);
+function adaptBlocks(blocks) {
+  const { par, bar } = state.equip;
+  return blocks.map((b) => {
+    if (!bar) {
+      if (b.ex === "scapPull") return { ...b, ex: "scap", swapped: true };
+      if (b.ex === "kneeRaise" || b.ex === "legRaise") return { ...b, ex: "lyingLegRaise", swapped: true };
+      if (b.ex === "hang") return { ...b, ex: "hollow", swapped: true };
+      if (b.ex === "tuckFL") return { ...b, ex: "superman", value: b.value + 10, swapped: true };
+    }
+    if (!par && NEEDS_PAR.has(b.ex)) {
+      if (b.ex === "lsit") return { ...b, ex: "lsitChairs", swapped: true };
+      if (b.ex === "support") return { ...b, ex: "compression", kind: "reps", value: 8, swapped: true };
+      return { ...b, floor: true };
+    }
+    return b;
+  });
+}
+const exName = (b) => EXERCISES[b.ex].name + (b.floor ? " (au sol)" : "");
+const exCues = (b) => (b.floor ? ["Au sol : mains tournées vers l'extérieur, ou sur les poings fermés pour ménager les poignets.", ...EXERCISES[b.ex].cues.slice(1)] : EXERCISES[b.ex].cues);
+
 function sessionAt(pos = state.pos, { early = false } = {}) {
   let p = { ...pos };
   let maintenance = false;
-  if (p.stage >= STAGES.length) { // programme fini : entretien sur le dernier palier
+  if (p.stage >= STAGES.length) {
     maintenance = true;
     p = { stage: STAGES.length - 1, week: 99, day: pos.day };
   }
   const st = STAGES[p.stage];
   const tmpl = st.weeks[Math.min(p.week, st.weeks.length - 1)];
   const type = early ? "T" : maintenance && p.day === 6 ? "C" : dayType(p);
-  const blocks = type === "T" ? testBlocks(st) : type === "R" ? REST_DAY : tmpl[type];
-  const consolidation = !maintenance && p.week >= st.plannedWeeks;
+  const raw = type === "T" ? testBlocks(st) : type === "R" ? REST_DAY : tmpl[type];
   return {
-    pos: p, stage: st, stageIndex: p.stage, type, blocks, early, maintenance, consolidation,
-    title: type === "T" ? `Test : ${st.title}` : `${DAY_LETTERS[type]}`,
+    pos: p, stage: st, stageIndex: p.stage, type, early, maintenance,
+    blocks: adaptBlocks(raw),
+    consolidation: !maintenance && p.week >= st.plannedWeeks,
+    title: type === "T" ? `Test : ${st.title}` : DAY_LETTERS[type],
   };
 }
 const todaySession = () => sessionAt(state.pos, { early: state.earlyTest });
+
+// Séance express : 2 minutes sur la figure du palier en cours
+function expressSession() {
+  const idx = Math.min(state.pos.stage, STAGES.length - 1);
+  const st = STAGES[idx];
+  const t = st.tests[0];
+  const hold = Math.max(3, Math.round(t.target * 0.5));
+  return {
+    pos: { ...state.pos }, stage: st, stageIndex: idx, type: "X", early: false, maintenance: false, consolidation: false,
+    title: DAY_LETTERS.X,
+    blocks: adaptBlocks([H("wrist", 1, 30, 0), H(t.ex, 3, hold, 20)]),
+  };
+}
 
 function blockSeconds(b) {
   const work = b.kind === "hold" ? b.value : b.kind === "reps" ? b.value * 3 : (b.target || 10) + 5;
@@ -104,13 +178,13 @@ const dose = (b) =>
   : b.kind === "reps" ? `${b.sets} × ${b.value}`
   : `objectif ${b.target} s`;
 
-/* ---------- Progression adaptative ---------- */
+/* ============================================================
+   Progression adaptative
+   ============================================================ */
 
 function sessionsInStage(i = state.pos.stage) {
   return state.history.filter((h) => h.stage === i && !h.extra && h.kind !== "R");
 }
-
-// Proposer un test anticipé : au moins 4 séances dans le palier et les 2 dernières jugées faciles
 function suggestEarlyTest() {
   if (finished() || state.earlyTest) return false;
   const s = todaySession();
@@ -132,34 +206,32 @@ function advance() {
   }
 }
 
-// Enregistre une séance terminée et fait avancer le programme
 function completeSession(s, { feeling, repeat = false, results = null }) {
   const now = new Date();
   state.activity[today()] = true;
-  const extra = doneToday();
+  const extra = s.type === "X" || doneToday();
   const entry = { date: today(), at: now.toISOString(), stage: s.stageIndex, week: s.pos.week, day: s.pos.day, kind: s.type, feeling, extra, early: s.early };
   let outcome = null;
 
-  if (s.type === "T" && results) {
+  if (s.type === "X") {
+    // compte pour la série, ne fait pas avancer le programme
+  } else if (s.type === "T" && results) {
     entry.results = results;
     const passed = s.stage.tests.every((t) => (results[t.ex] || 0) >= t.target);
     outcome = passed ? "passed" : "failed";
     entry.passed = passed;
-    if (passed) {
-      state.stagePassed[s.stage.id] = today();
-    }
+    if (passed) state.stagePassed[s.stage.id] = today();
     if (!s.maintenance) {
       if (s.early) {
         state.earlyTest = false;
         if (passed) state.pos = { stage: s.stageIndex + 1, week: 0, day: 1 };
       } else {
-        advance(); // jour 6 -> jour 7, puis palier suivant ou semaine de consolidation
+        advance();
       }
     }
-  } else if (!repeat && !s.maintenance) {
-    advance();
-  } else if (s.maintenance && !repeat) {
-    state.pos.day = (state.pos.day % 7) + 1;
+  } else if (!repeat && !extra) {
+    if (s.maintenance) state.pos.day = (state.pos.day % 7) + 1;
+    else advance();
   }
 
   if (!extra && now.getHours() < 8) state.early = (state.early || 0) + 1;
@@ -169,7 +241,6 @@ function completeSession(s, { feeling, repeat = false, results = null }) {
   return outcome;
 }
 
-// Revenir consolider un palier (après un test photo à revoir)
 function consolidate(stageIndex) {
   const st = STAGES[stageIndex];
   delete state.stagePassed[st.id];
@@ -179,7 +250,41 @@ function consolidate(stageIndex) {
   save();
 }
 
-/* ---------- Badges ---------- */
+/* ============================================================
+   Badges
+   ============================================================ */
+
+// Ce qui manque pour chaque badge : { cur, target, text }
+function badgeProgress(id) {
+  const n = state.history.length;
+  const r = state.records;
+  const st = streak();
+  const days = (k) => `${k} jour${k > 1 ? "s" : ""}`;
+  const rec = (ex, t) => { const c = r[ex] || 0; return { cur: c, target: t, text: `Tiens ${EXERCISES[ex].name.toLowerCase()} ${t} s (record : ${c} s)` }; };
+  switch (id) {
+    case "first": return { cur: Math.min(n, 1), target: 1, text: "Fais ta toute première séance" };
+    case "streak7": case "streak21": case "streak50": {
+      const t = +id.slice(6); return { cur: Math.min(st, t), target: t, text: `Encore ${days(t - Math.min(st, t))} d'affilée` };
+    }
+    case "s100": return { cur: Math.min(n, 100), target: 100, text: `Encore ${100 - Math.min(n, 100)} séances` };
+    case "early": return { cur: Math.min(state.early, 10), target: 10, text: `Encore ${10 - Math.min(state.early, 10)} séances avant 8 h` };
+    case "lsit30": return rec("lsit", 30);
+    case "tuck10": return rec("tuck", 10);
+    case "tuck30": return rec("tuck", 30);
+    case "adv15": return rec("adv", 15);
+    case "early_test": return { cur: 0, target: 1, text: "Réussis un test avant la date prévue" };
+    case "express": { const c = state.history.filter((h) => h.kind === "X").length; return { cur: Math.min(c, 5), target: 5, text: `Encore ${5 - Math.min(c, 5)} séances express` }; }
+    case "photo_ok": return { cur: 0, target: 1, text: "Fais valider une posture par Claude en photo" };
+    default:
+      if (id.startsWith("stage_")) {
+        const i = STAGES.findIndex((s) => "stage_" + s.id === id);
+        const s = STAGES[i];
+        const crit = s.tests.map((t) => `${EXERCISES[t.ex].name} ${t.target} s`).join(" + ");
+        return { cur: i < state.pos.stage ? 1 : 0, target: 1, text: i === state.pos.stage ? `Réussis le test du palier : ${crit}` : `Atteins le palier ${i + 1} et réussis son test` };
+      }
+      return { cur: 0, target: 1, text: "" };
+  }
+}
 
 function checkBadges() {
   const got = [];
@@ -199,44 +304,136 @@ function checkBadges() {
   give("tuck10", (r.tuck || 0) >= 10);
   give("tuck30", (r.tuck || 0) >= 30);
   give("adv15", (r.adv || 0) >= 15);
-  for (const s of STAGES) give("stage_" + s.id, !!state.stagePassed[s.id]);
   give("early_test", state.history.some((h) => h.early && h.passed));
+  give("express", state.history.filter((h) => h.kind === "X").length >= 5);
+  for (const s of STAGES) give("stage_" + s.id, !!state.stagePassed[s.id]);
   give("photo_ok", Object.values(state.photos).some((p) => p.passed && p.source === "claude"));
   if (got.length) {
     save();
-    const names = got.map((id) => BADGES.find((b) => b.id === id)?.name).filter(Boolean);
-    toast(`Nouveau badge : ${names.join(", ")}`);
+    const b = BADGES.find((x) => x.id === got[0]);
+    setTimeout(() => { sfx.badge(); toast(`Nouveau badge : ${got.map((id) => BADGES.find((x) => x.id === id)?.name).join(", ")}`, medalSVG(b, true)); }, 400);
   }
   return got;
 }
 
-/* ---------- Petits utilitaires d'interface ---------- */
-
-let toastTimer;
-function toast(msg) {
-  const t = $("#toast");
-  t.textContent = msg;
-  t.hidden = false;
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (t.hidden = true), 3500);
+// Médailles dessinées en SVG
+let medalUid = 0;
+const MEDAL_COLORS = {
+  stage: ["#a78bfa", "#5b34c9"],
+  record: ["#f6dc8f", "#c28a2c"],
+  streak: ["#f0a3dc", "#8a4fd6"],
+  special: ["#9fb6ff", "#4d4fcf"],
+};
+function medalSVG(b, unlocked) {
+  const id = "m" + medalUid++;
+  const [c1, c2] = MEDAL_COLORS[b.cat] || MEDAL_COLORS.special;
+  const fill = unlocked ? `url(#${id}g)` : "var(--line)";
+  const ring = unlocked ? "rgba(255,255,255,.6)" : "var(--muted)";
+  const txt = unlocked ? b.icon : "?";
+  const fs = txt.length > 2 ? 17 : txt.length > 1 ? 22 : 28;
+  let shape;
+  if (b.cat === "stage") {
+    shape = `<path d="M34 70 L28 96 L40 88 L46 98 L50 72 Z M66 70 L72 96 L60 88 L54 98 L50 72 Z" fill="${unlocked ? c2 : "var(--line)"}" opacity=".9"/>
+      <path d="M50 6 L84 17 L82 50 Q78 74 50 88 Q22 74 18 50 L16 17 Z" fill="${fill}"/>
+      <path d="M50 13 L77 22 L75 49 Q72 68 50 80 Q28 68 25 49 L23 22 Z" fill="none" stroke="${ring}" stroke-width="2" ${unlocked ? "" : 'stroke-dasharray="4 4"'}/>`;
+  } else if (b.cat === "record") {
+    const pts = [];
+    for (let i = 0; i < 16; i++) {
+      const a = (Math.PI * 2 * i) / 16 - Math.PI / 2, r = i % 2 ? 34 : 46;
+      pts.push(`${(50 + r * Math.cos(a)).toFixed(1)},${(50 + r * Math.sin(a)).toFixed(1)}`);
+    }
+    shape = `<polygon points="${pts.join(" ")}" fill="${fill}"/>
+      <circle cx="50" cy="50" r="27" fill="none" stroke="${ring}" stroke-width="2" ${unlocked ? "" : 'stroke-dasharray="4 4"'}/>`;
+  } else if (b.cat === "streak") {
+    let rays = "";
+    for (let i = 0; i < 12; i++) rays += `<rect x="48" y="2" width="4" height="10" rx="2" transform="rotate(${i * 30} 50 50)" fill="${unlocked ? c1 : "var(--line)"}"/>`;
+    shape = `${rays}<circle cx="50" cy="50" r="35" fill="${fill}"/>
+      <circle cx="50" cy="50" r="29" fill="none" stroke="${ring}" stroke-width="2" ${unlocked ? "" : 'stroke-dasharray="4 4"'}/>`;
+  } else {
+    shape = `<polygon points="50,6 88,28 88,72 50,94 12,72 12,28" fill="${fill}"/>
+      <polygon points="50,14 81,32 81,68 50,86 19,68 19,32" fill="none" stroke="${ring}" stroke-width="2" ${unlocked ? "" : 'stroke-dasharray="4 4"'}/>`;
+  }
+  const sparkle = unlocked
+    ? `<path d="M82 12 l2 6 6 2 -6 2 -2 6 -2 -6 -6 -2 6 -2 Z" fill="${c1}"/><path d="M16 80 l1.4 4 4 1.4 -4 1.4 -1.4 4 -1.4 -4 -4 -1.4 4 -1.4 Z" fill="${c1}" opacity=".8"/>`
+    : "";
+  return `<svg viewBox="0 0 100 100" aria-hidden="true">
+    <defs><linearGradient id="${id}g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${c1}"/><stop offset="1" stop-color="${c2}"/></linearGradient></defs>
+    ${shape}
+    <text x="50" y="${b.cat === "stage" ? 50 : 51}" text-anchor="middle" dominant-baseline="central" font-family="-apple-system,Segoe UI,Roboto,sans-serif" font-weight="800" font-size="${fs}" fill="${unlocked ? "#fff" : "var(--muted)"}">${esc(txt)}</text>
+    ${sparkle}
+  </svg>`;
 }
 
+/* ============================================================
+   Sons et voix
+   ============================================================ */
+
 let audioCtx;
-function beep(freq = 880, dur = 0.12, vol = 0.25) {
+function ctx() {
+  audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state === "suspended") audioCtx.resume();
+  return audioCtx;
+}
+const mtof = (m) => 440 * Math.pow(2, (m - 69) / 12);
+// Note de cloche douce (fondamentale + harmoniques, décroissance exponentielle)
+function bell(midi, at = 0, dur = 0.5, vol = 0.22) {
   if (!state.settings.sound) return;
   try {
-    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
-    if (audioCtx.state === "suspended") audioCtx.resume();
-    const o = audioCtx.createOscillator();
-    const g = audioCtx.createGain();
-    o.frequency.value = freq;
-    o.type = "sine";
-    g.gain.setValueAtTime(vol, audioCtx.currentTime);
-    g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
-    o.connect(g).connect(audioCtx.destination);
-    o.start();
-    o.stop(audioCtx.currentTime + dur + 0.02);
+    const c = ctx();
+    const t = c.currentTime + at;
+    const out = c.createGain();
+    out.gain.setValueAtTime(0.0001, t);
+    out.gain.exponentialRampToValueAtTime(vol, t + 0.012);
+    out.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    out.connect(c.destination);
+    [[1, 1, "sine"], [2, 0.28, "sine"], [3, 0.08, "triangle"]].forEach(([h, g, type]) => {
+      const o = c.createOscillator();
+      const gn = c.createGain();
+      o.type = type;
+      o.frequency.value = mtof(midi) * h;
+      o.detune.value = (Math.random() - 0.5) * 6;
+      gn.gain.value = g;
+      o.connect(gn).connect(out);
+      o.start(t);
+      o.stop(t + dur + 0.05);
+    });
   } catch {}
+}
+const seq = (notes, step = 0.1, dur = 0.5, vol = 0.22) => notes.forEach((n, i) => bell(n, i * step, dur, vol));
+const sfx = {
+  unlock() { try { ctx(); } catch {} },
+  tick(n) { bell(76 + (3 - n) * 2, 0, 0.18, 0.14); },
+  lastSecs() { bell(pick([86, 88]), 0, 0.12, 0.08); },
+  go() { seq(pick([[79, 84], [76, 83], [81, 88]]), 0.08, 0.35, 0.22); },
+  holdEnd() { seq(pick([[88, 84, 79], [86, 81, 86], [84, 91], [83, 79, 76, 83]]), 0.11, 0.6, 0.2); },
+  rep() { bell(pick([79, 81, 84, 86]), 0, 0.25, 0.14); },
+  sessionEnd() {
+    seq(pick([[72, 76, 79, 84, 88], [74, 78, 81, 86, 90], [77, 81, 84, 89, 93], [72, 79, 84, 88, 91]]), 0.12, 0.9, 0.2);
+    setTimeout(() => bell(pick([96, 98, 100]), 0, 1.2, 0.08), 650);
+  },
+  success() {
+    const v = pick([[[72, 76, 79], [84], [88, 91]], [[74, 78, 81], [86], [90, 93]], [[67, 72, 76], [79, 84], [88]]]);
+    let at = 0;
+    v.forEach((chord) => { chord.forEach((n) => bell(n, at, 1.1, 0.16)); at += 0.22; });
+  },
+  fail() { seq([76, 72], 0.18, 0.6, 0.14); },
+  badge() {
+    const pent = [84, 86, 88, 91, 93, 96, 98, 100];
+    for (let i = 0; i < 7; i++) bell(pick(pent), i * 0.06, 0.5, 0.1);
+  },
+};
+
+let frVoice = null;
+const FEMALE = /(amélie|amelie|audrey|aurélie|aurelie|marie|céline|celine|julie|hortense|denise|virginie|chantal|léa\b|eloise|éloise|charlotte|vivienne|sylvie|female|femme|fr-fr-x-frc|fr-fr-x-vlf|smtf|#female)/i;
+const MALE = /(thomas|nicolas|paul\b|henri|claude|male\b|homme|fr-fr-x-frd|fr-fr-x-frb|smtm|#male)/i;
+function pickVoice() {
+  if (!("speechSynthesis" in window)) return;
+  const vs = speechSynthesis.getVoices().filter((v) => /^fr/i.test(v.lang));
+  frVoice = vs.find((v) => FEMALE.test(v.name + " " + v.voiceURI)) || vs.find((v) => !MALE.test(v.name + " " + v.voiceURI)) || vs[0] || null;
+}
+if ("speechSynthesis" in window) {
+  pickVoice();
+  speechSynthesis.addEventListener?.("voiceschanged", pickVoice);
 }
 function say(text) {
   if (!state.settings.voice || !("speechSynthesis" in window)) return;
@@ -244,11 +441,35 @@ function say(text) {
     speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(text);
     u.lang = "fr-FR";
-    u.rate = 1.05;
+    if (frVoice) u.voice = frVoice;
+    u.pitch = frVoice && FEMALE.test(frVoice.name + " " + frVoice.voiceURI) ? 1.05 : 1.2;
+    u.rate = 1.02;
     speechSynthesis.speak(u);
   } catch {}
 }
+const LINES = {
+  go: ["C'est parti", "Go", "Tiens bon", "Allez", "En place, go"],
+  rest: ["Repos", "Respire", "Petite pause", "Relâche"],
+  holdEnd: ["Bravo", "Bien tenu", "Super", "Joli"],
+  end: ["Séance terminée, bravo !", "Et voilà, séance bouclée. Bien joué !", "C'est fini pour aujourd'hui. Superbe travail !", "Bravo, à demain pour la suite !"],
+  pass: ["Palier validé, félicitations !", "Test réussi, bravo !"],
+  fail: ["Pas encore, mais ça vient.", "Presque. On consolide et on retente."],
+};
 function buzz(p) { try { navigator.vibrate && navigator.vibrate(p); } catch {} }
+
+/* ============================================================
+   Interface : utilitaires
+   ============================================================ */
+
+let toastTimer;
+function toast(msg, medal = "") {
+  const t = $("#toast");
+  t.innerHTML = `${medal ? `<div class="medal medal-pop">${medal}</div>` : ""}<span></span>`;
+  t.querySelector("span").textContent = msg;
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (t.hidden = true), medal ? 4200 : 3200);
+}
 
 let wakeLock = null;
 async function keepAwake(on) {
@@ -259,21 +480,50 @@ async function keepAwake(on) {
 }
 
 const overlay = $("#overlay");
-function openOverlay(html) {
-  overlay.innerHTML = `<div class="overlay-inner">${html}</div>`;
+function openOverlay(top, bottom = "") {
+  overlay.innerHTML = `<div class="overlay-inner"><div class="zone-top">${top}</div><div class="fold-gap"></div><div class="zone-bottom">${bottom}</div></div>`;
   overlay.hidden = false;
   overlay.scrollTop = 0;
-  document.body.style.overflow = "hidden";
 }
 function closeOverlay() {
   overlay.hidden = true;
   overlay.innerHTML = "";
-  document.body.style.overflow = "";
   render();
 }
 
+// Fond étoilé, généré une fois (graine fixe pour un ciel stable)
+function makeStars() {
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  let dots = "";
+  for (let i = 0; i < 90; i++) {
+    const r = (0.25 + rnd() * 0.9).toFixed(2);
+    dots += `<circle cx="${(rnd() * 100).toFixed(2)}%" cy="${(rnd() * 100).toFixed(2)}%" r="${r}" fill="rgba(var(--star),${(0.25 + rnd() * 0.55).toFixed(2)})"/>`;
+  }
+  let sparkles = "";
+  for (let i = 0; i < 9; i++) {
+    const x = (rnd() * 92 + 4).toFixed(1), y = (rnd() * 70 + 3).toFixed(1), s = (3 + rnd() * 4).toFixed(1);
+    sparkles += `<svg x="${x}%" y="${y}%" overflow="visible"><path class="tw" style="animation-delay:${(rnd() * 4).toFixed(2)}s" d="M0 -${s} Q0.6 -0.6 ${s} 0 Q0.6 0.6 0 ${s} Q-0.6 0.6 -${s} 0 Q-0.6 -0.6 0 -${s} Z" fill="rgba(var(--star),.85)"/></svg>`;
+  }
+  const d = document.createElement("div");
+  d.className = "stars";
+  d.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg">${dots}${sparkles}</svg>`;
+  document.body.prepend(d);
+}
 
-/* ---------- Vues principales ---------- */
+// Mode plié (Z Flip) : écran coupé en deux à l'horizontale
+function updateFlex() {
+  const segs = window.viewport && window.viewport.segments;
+  let on = false;
+  if (segs && segs.length === 2 && Math.abs(segs[0].y - segs[1].y) > 10) on = true;
+  else if (navigator.devicePosture && navigator.devicePosture.type === "folded" && innerHeight > innerWidth) on = true;
+  document.body.classList.toggle("flexmode", on);
+}
+const foldable = () => !!(navigator.devicePosture || (window.viewport && "segments" in window.viewport));
+
+/* ============================================================
+   Vues principales
+   ============================================================ */
 
 let tab = "today";
 $("#tabs").addEventListener("click", (e) => {
@@ -281,42 +531,46 @@ $("#tabs").addEventListener("click", (e) => {
   if (!b) return;
   tab = b.dataset.tab;
   render();
-  window.scrollTo(0, 0);
 });
 $("#btn-settings").addEventListener("click", openSettings);
 
 function render() {
   document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
   const v = $("#view");
+  const home = !state.startedAt || tab === "today";
+  document.body.classList.toggle("home", home);
+  $("#tabs").hidden = !state.startedAt;
   if (!state.startedAt) { v.innerHTML = welcomeView(); bindWelcome(); return; }
   if (tab === "today") { v.innerHTML = todayView(); bindToday(); }
   else if (tab === "program") { v.innerHTML = programView(); bindProgram(); }
-  else { v.innerHTML = progressView(); }
+  else if (tab === "progress") { v.innerHTML = progressView(); }
+  else { v.innerHTML = badgesView(); bindBadges(); }
 }
 
 function welcomeView() {
   return `
+    <div class="hero"><div class="fig">${figureSVG("adv")}</div><h1>Calldam</h1>
+      <p class="small muted" style="margin:0">Du L-sit à la planche, 5 minutes par jour</p></div>
     <div class="card accent gift">
       <div class="kicker">Pour ${esc(CONFIG.name)}</div>
       <p>${esc(CONFIG.giftMessage)}</p>
       <p class="from">${esc(CONFIG.giftFrom)}</p>
     </div>
     <div class="card">
-      <div class="runner-fig">${figureSVG("adv")}</div>
-      <h2>Comment ça marche</h2>
-      <ul class="cues" style="color:inherit">
-        <li>Chaque jour, une séance d'environ 5 minutes avec un minuteur guidé.</li>
-        <li>Phase 1, environ 3 mois : L-sit, puis tuck et advanced tuck planche.</li>
-        <li>Phase 2, sans date : straddle puis full planche.</li>
-        <li>Tu passes au palier suivant en réussissant un test, pas à une date fixe. Trop facile ? Passe le test plus tôt. Pas encore ? Une semaine de consolidation et on retente.</li>
-        <li>Aux étapes clés, une photo de ta posture : Claude la corrige.</li>
+      <ul class="steps">
+        <li>Une séance guidée par jour, au minuteur et à la voix.</li>
+        <li>Des paliers validés par des tests : trop facile, tu avances plus vite ; pas encore, on consolide.</li>
+        <li>Aux étapes clés, Claude corrige ta posture en photo.</li>
+        <li>Pas de matériel ou pas le temps ? Séance adaptée, séance express, mode vacances.</li>
+        ${foldable() ? `<li>Téléphone pliable : plie-le à 90° et pose-le, le chrono s'affiche en haut.</li>` : ""}
       </ul>
-      <p class="small muted">Il te faut les parallettes et la barre de traction. Ajoute cette page à l'écran d'accueil (Partager, puis « Sur l'écran d'accueil ») et ouvre-la toujours depuis là : ta progression reste sur ce téléphone.</p>
       <button class="btn" id="btn-start">C'est parti</button>
     </div>`;
 }
 function bindWelcome() {
   $("#btn-start").onclick = () => {
+    sfx.unlock();
+    sfx.success();
     state.startedAt = new Date().toISOString();
     save();
     render();
@@ -324,33 +578,41 @@ function bindWelcome() {
 }
 
 function pendingMilestone() {
-  for (const s of STAGES) {
-    if (s.photo && state.stagePassed[s.id] && !state.photos[s.photo]) return s.photo;
-  }
+  for (const s of STAGES) if (s.photo && state.stagePassed[s.id] && !state.photos[s.photo]) return s.photo;
   return null;
 }
 
-function blockList(blocks) {
-  return `<ul class="block-list">${blocks
+function blockList(blocks, max = 6) {
+  return `<ul class="block-list">${blocks.slice(0, max)
     .map((b) => `<li><div class="mini">${figureSVG(EXERCISES[b.ex].pose)}</div>
-      <div class="what">${esc(EXERCISES[b.ex].name)}</div><div class="dose">${dose(b)}</div></li>`)
+      <div class="what">${esc(exName(b))}</div><div class="dose">${dose(b)}</div></li>`)
     .join("")}</ul>`;
 }
 
-function sessionCard(s, { compact = false } = {}) {
+function sessionHead(s) {
   const st = s.stage;
-  const where = s.maintenance ? "Entretien" : `Palier ${s.stageIndex + 1} · ${esc(st.title)} · semaine ${s.pos.week + 1}`;
-  let note = "";
-  if (s.type === "T") note = `<p class="small">Test du palier : ${st.tests.map((t) => `${esc(EXERCISES[t.ex].name)} ${t.target} s`).join(" et ")}. 3 essais chacun, chrono en main.${st.photo ? " Ensuite, une photo de ta posture." : ""}</p>`;
-  else if (s.type === "R") note = `<p class="small muted">Facultatif mais conseillé : ça compte pour ta série.</p>`;
-  else if (s.type === "B") note = `<p class="small muted">Séance à la barre de traction : elle repose les poignets et équilibre les épaules.</p>`;
-  const conso = s.consolidation && s.type !== "T" ? `<p class="small">Semaine de consolidation : on renforce, puis nouveau test au jour 6.</p>` : "";
-  return `
-    <div class="kicker">${where} · ${fmtDur(sessionSeconds(s))}</div>
-    <h1>${esc(s.title)}</h1>
-    ${compact ? "" : `<p class="muted">${esc(st.goal)}</p>`}
-    ${conso}${note}
-    ${blockList(s.blocks)}`;
+  const where = s.type === "X" ? `Palier ${s.stageIndex + 1} · ${esc(st.title)}`
+    : s.maintenance ? "Entretien" : `Palier ${s.stageIndex + 1} · ${esc(st.title)} · sem. ${s.pos.week + 1}`;
+  return `<div class="kicker">${where} · ${fmtDur(sessionSeconds(s))}</div><h1>${esc(s.title)}</h1>`;
+}
+function sessionNote(s) {
+  const st = s.stage;
+  if (s.type === "T") return `Test : ${st.tests.map((t) => `${esc(EXERCISES[t.ex].name)} ${t.target} s`).join(" et ")}, 3 essais.${st.photo ? " Puis une photo." : ""}`;
+  if (s.type === "R") return "Facultatif mais conseillé : ça compte pour ta série.";
+  if (s.type === "X") return "2 minutes sur ta figure du moment. Ça compte pour la série, le programme reprend demain.";
+  if (s.consolidation) return "Semaine de consolidation : on renforce, puis nouveau test au jour 6.";
+  if (s.blocks.some((b) => b.swapped || b.floor)) return "Séance adaptée à ton matériel du jour.";
+  if (s.type === "B") return "Séance barre : elle repose les poignets et équilibre les épaules.";
+  return esc(st.goal);
+}
+
+function equipChips() {
+  const e = state.equip;
+  return `<div class="row" style="gap:6px;flex:none" id="equip">
+    <button class="chip ${e.par ? "on" : ""}" data-eq="par">Parallettes</button>
+    <button class="chip ${e.bar ? "on" : ""}" data-eq="bar">Barre</button>
+    <button class="chip ${!e.par && !e.bar ? "on" : ""}" data-eq="none">Rien</button>
+  </div>`;
 }
 
 function todayView() {
@@ -359,112 +621,138 @@ function todayView() {
   const n = sessionsDone();
   let html = `
     <div class="stats">
-      <div class="stat"><b>${n}</b><span>séance${n > 1 ? "s" : ""}</span></div>
-      <div class="stat"><b>${st}</b><span>jour${st > 1 ? "s" : ""} de série</span></div>
+      <div class="stat"><b>${Math.min(state.pos.stage + 1, STAGES.length)}<small style="font-size:.6em;color:var(--muted)">/${STAGES.length}</small></b><span>palier</span></div>
+      <div class="stat"><b>${st}${onVacation() ? "⏸" : ""}</b><span>jour${st > 1 ? "s" : ""} de série</span></div>
       <div class="stat"><b>${nb}</b><span>badge${nb > 1 ? "s" : ""}</span></div>
     </div>`;
 
+  // Un seul bandeau, par ordre de priorité
   const pm = pendingMilestone();
-  if (pm) {
-    html += `<div class="card warn"><h3>${esc(MILESTONES[pm].title)}</h3>
-      <p class="small">Palier validé, il reste la photo de ta posture.</p>
-      <button class="btn" data-photo="${pm}">Prendre la photo</button></div>`;
-  }
-
-  if (finished()) {
-    html += `<div class="card accent"><h2>Full planche validée</h2>
-      <p>Chapeau ${esc(CONFIG.name)}. Les séances continuent en mode entretien.</p></div>`;
+  if (onVacation()) {
+    html += `<div class="card warn banner"><div><h3>Mode vacances</h3><p class="small">Ta série est en pause, rien n'est perdu.</p></div>
+      <button class="btn" id="btn-vac-off">Je reprends</button></div>`;
+  } else if (pm) {
+    html += `<div class="card warn banner"><div><h3>${esc(MILESTONES[pm].title)}</h3><p class="small">Palier validé, il reste la photo.</p></div>
+      <button class="btn" data-photo="${pm}">Photo</button></div>`;
+  } else if (finished() && !doneToday()) {
+    html += `<div class="card accent banner"><div><h3>Full planche validée ✦</h3><p class="small">Mode entretien. Chapeau !</p></div></div>`;
+  } else if (!doneToday() && suggestEarlyTest()) {
+    html += `<div class="card accent banner"><div><h3>Ça a l'air facile</h3><p class="small">Passe le test du palier dès aujourd'hui ?</p></div>
+      <button class="btn" id="btn-early">Test</button></div>`;
+  } else if (doneToday()) {
+    html += `<div class="card accent banner"><div><h3>Séance du jour faite ✓</h3><p class="small">À demain pour la suite.</p></div></div>`;
+  } else if (expressToday()) {
+    html += `<div class="card accent banner"><div><h3>Express faite ⚡</h3><p class="small">Ta série est sauve. Séance complète possible.</p></div></div>`;
   }
 
   const s = todaySession();
-  if (!doneToday() && suggestEarlyTest()) {
-    html += `<div class="card accent"><h3>Ça a l'air facile</h3>
-      <p class="small">Tes deux dernières séances étaient faciles. Tu peux passer le test du palier maintenant : si tu le réussis, tu passes directement à la suite. Sinon, tu reprends où tu en étais.</p>
-      <button class="btn secondary" id="btn-early">Passer le test aujourd'hui</button></div>`;
-  }
-
-  if (doneToday()) {
-    html += `<div class="card accent"><h2>Séance du jour faite ✓</h2>
-      <p>À demain pour la suite. La régularité fait tout.</p></div>
-      <div class="card">${sessionCard(s, { compact: true })}
-      <button class="btn ghost" id="btn-go">Faire cette séance maintenant quand même</button></div>`;
-  } else {
-    html += `<div class="card">${sessionCard(s)}
-      <button class="btn" id="btn-go">Commencer la séance</button>
-      ${s.type === "R" ? `<button class="btn ghost" id="btn-rest-done">Marquer le repos comme fait</button>` : ""}
-      </div>`;
-  }
+  html += `<div class="card grow">
+      ${sessionHead(s)}
+      <p class="small muted clamp2" style="margin:0">${sessionNote(s)}</p>
+      ${blockList(s.blocks)}
+      <div class="push">
+        ${s.type !== "R" && s.type !== "T" ? equipChips() : ""}
+        <button class="btn" id="btn-go" style="margin-top:1dvh">${doneToday() ? "Refaire une séance" : "Commencer la séance"}</button>
+        <div class="row" style="margin-top:.6dvh">
+          ${s.type === "R" && !doneToday() ? `<button class="btn ghost" id="btn-rest-done">Repos fait</button>` : ""}
+          ${!doneToday() && s.type !== "R" ? `<button class="btn ghost" id="btn-express">⚡ Express 2 min</button>` : ""}
+          ${!onVacation() ? `<button class="btn ghost" id="btn-vac-on">Vacances</button>` : ""}
+        </div>
+      </div>
+    </div>`;
   return html;
 }
 function bindToday() {
-  const go = $("#btn-go");
-  if (go) go.onclick = () => runSession(todaySession());
-  const rd = $("#btn-rest-done");
-  if (rd) rd.onclick = () => { completeSession(todaySession(), { feeling: "ok" }); render(); };
-  const e = $("#btn-early");
-  if (e) e.onclick = () => { state.earlyTest = true; save(); render(); };
+  const on = (id, fn) => { const el = $("#" + id); if (el) el.onclick = fn; };
+  on("btn-go", () => runSession(todaySession()));
+  on("btn-rest-done", () => { completeSession(todaySession(), { feeling: "ok" }); sfx.rep(); render(); });
+  on("btn-express", () => runSession(expressSession()));
+  on("btn-early", () => { state.earlyTest = true; save(); render(); });
+  on("btn-vac-on", () => { setVacation(true); toast("Mode vacances : ta série est en pause"); render(); });
+  on("btn-vac-off", () => { setVacation(false); toast("Bon retour !"); render(); });
   document.querySelectorAll("[data-photo]").forEach((b) => (b.onclick = () => openPhoto(b.dataset.photo)));
+  const eq = $("#equip");
+  if (eq) eq.onclick = (e) => {
+    const b = e.target.closest("[data-eq]");
+    if (!b) return;
+    const k = b.dataset.eq;
+    if (k === "none") state.equip = { par: false, bar: false };
+    else state.equip[k] = !state.equip[k];
+    save();
+    render();
+  };
 }
 
+let selStage = null;
 function stageStatus(i) {
   const s = STAGES[i];
-  if (state.stagePassed[s.id]) return { cls: "done", label: `Validé le ${fmtDate(state.stagePassed[s.id])}` };
+  if (state.stagePassed[s.id]) return `Validé le ${fmtDate(state.stagePassed[s.id])}`;
   if (i === state.pos.stage) {
     const w = state.pos.week + 1;
-    return { cls: "current", label: w > s.plannedWeeks ? `En cours · consolidation (semaine ${w})` : `En cours · semaine ${w} sur ${s.plannedWeeks} prévues` };
+    return w > s.plannedWeeks ? `En cours · consolidation (semaine ${w})` : `En cours · semaine ${w} sur ${s.plannedWeeks} prévues`;
   }
-  return { cls: "", label: s.phase === 1 ? `Environ ${s.plannedWeeks} semaines` : "Sans date" };
+  if (i < state.pos.stage) return "Passé";
+  return s.phase === 1 ? `À venir · environ ${s.plannedWeeks} semaines` : "À venir · sans date";
 }
-
 function programView() {
-  const cur = state.pos.stage;
-  let html = `<h1>Programme</h1>
-    <p class="small muted">Tu avances palier par palier. Chaque palier se termine par un test : réussi, tu passes au suivant ; pas encore, une semaine de consolidation et on retente. Si c'est trop facile, tu peux passer le test plus tôt.</p>`;
-  let phase = 0;
-  STAGES.forEach((s, i) => {
-    if (s.phase !== phase) {
-      phase = s.phase;
-      html += phase === 1
-        ? `<h2 style="margin-top:18px">Phase 1 · environ ${Math.round(PHASE1_WEEKS / 4.3)} mois</h2>`
-        : `<h2 style="margin-top:18px">Phase 2 · vers la full planche</h2>
-           <p class="small muted">Pas de date ici : pour la plupart des gens, la full planche demande encore 1 à 2 ans de travail régulier. Chaque palier compte.</p>`;
-    }
-    const stt = stageStatus(i);
-    const crit = s.tests.map((t) => `${EXERCISES[t.ex].name} ${t.target} s`).join(" + ");
-    html += `<div class="card stage ${stt.cls}" data-stage="${i}">
-      <div class="stage-head"><span class="stage-num">${state.stagePassed[s.id] ? "✓" : i + 1}</span>
-        <div><h3 style="margin:0">${esc(s.title)}</h3><div class="small muted">${esc(stt.label)}</div></div></div>
-      <p class="small" style="margin:8px 0 0">Test : ${esc(crit)}${s.photo ? " · photo" : ""}</p>`;
-    if (i === cur && !finished()) {
-      const days = [1, 2, 3, 4, 5, 6, 7].map((d) => {
-        const t = state.earlyTest && d === state.pos.day ? "T" : dayType({ ...state.pos, day: d });
-        const cls = ["day", d < state.pos.day ? "done" : "", d === state.pos.day ? "current" : "", t === "T" ? "test" : "", t === "R" ? "rest" : ""].join(" ");
-        return `<button class="${cls}" data-day="${d}" aria-label="Jour ${d}">${t === "R" ? "–" : t}</button>`;
-      }).join("");
-      html += `<div class="days" style="margin-top:12px">${days}</div>
-        <p class="small muted" style="margin:8px 0 0">A planche · B barre · C mixte · T test · – repos</p>
-        ${canEarlyTest() ? `<button class="btn secondary" id="btn-early" style="margin-top:12px">Je me sens prêt : passer le test</button>` : ""}`;
-    }
-    html += `</div>`;
+  const cur = Math.min(state.pos.stage, STAGES.length - 1);
+  const i = selStage ?? cur;
+  const s = STAGES[i];
+  let nodes = "";
+  STAGES.forEach((x, k) => {
+    if (k) nodes += `<span class="link ${state.stagePassed[STAGES[k - 1].id] ? "done" : ""}"></span>`;
+    const cls = ["node", state.stagePassed[x.id] ? "done" : "", k === state.pos.stage ? "current" : "", k === i ? "sel" : "", x.phase === 2 ? "p2" : ""].join(" ");
+    nodes += `<button class="${cls}" data-stage="${k}">${state.stagePassed[x.id] ? "✓" : k + 1}</button>`;
   });
-  return html;
+  const crit = s.tests.map((t) => `${esc(EXERCISES[t.ex].name)} ${t.target} s`).join(" + ");
+  let week = "";
+  if (i === state.pos.stage && !finished()) {
+    const days = [1, 2, 3, 4, 5, 6, 7].map((d) => {
+      const t = state.earlyTest && d === state.pos.day ? "T" : dayType({ ...state.pos, day: d });
+      const cls = ["day", d < state.pos.day ? "done" : "", d === state.pos.day ? "current" : "", t === "T" ? "test" : "", t === "R" ? "rest" : ""].join(" ");
+      return `<button class="${cls}" data-day="${d}">${t === "R" ? "–" : t}</button>`;
+    }).join("");
+    week = `<div class="kicker" style="margin-top:1dvh">Cette semaine</div><div class="days">${days}</div>
+      <p class="tiny muted" style="margin:.5dvh 0 0">A planche · B barre · C mixte · T test · – repos</p>`;
+  }
+  return `
+    <div style="flex:none"><h1 style="margin-bottom:.2dvh">Programme</h1>
+    <p class="small muted" style="margin:0">Un test par palier : réussi, tu avances ; pas encore, on consolide une semaine.</p></div>
+    <div class="card" style="flex:none">
+      <div class="phase-labels"><span>Phase 1 · ~${Math.round(PHASE1_WEEKS / 4.3)} mois</span><span>Phase 2 · sans date</span></div>
+      <div class="stepper">${nodes}</div>
+    </div>
+    <div class="card grow">
+      <div class="kicker">Palier ${i + 1} · phase ${s.phase}</div>
+      <h1>${esc(s.title)}</h1>
+      <p class="small muted" style="margin:0">${esc(stageStatus(i))}</p>
+      <div class="row" style="align-items:center;margin:.8dvh 0">
+        <div style="flex:0 0 38%;height:10dvh;color:var(--text)">${figureSVG(EXERCISES[s.tests[s.tests.length - 1].ex].pose)}</div>
+        <div><p class="small" style="margin:0 0 .4dvh">${esc(s.goal)}</p><p class="small muted" style="margin:0">Test : ${crit}${s.photo ? " · photo" : ""}</p></div>
+      </div>
+      ${s.phase === 2 && i === STAGES.findIndex((x) => x.phase === 2) ? `<p class="tiny muted" style="margin:0">La full planche demande souvent encore 1 à 2 ans de travail régulier. Chaque palier compte.</p>` : ""}
+      ${week}
+      <div class="push" style="padding-top:1dvh">
+        ${i === state.pos.stage && canEarlyTest() ? `<button class="btn" id="btn-early">Je me sens prêt : passer le test</button>` : ""}
+        <button class="btn secondary" id="btn-sample">Voir une séance type</button>
+      </div>
+    </div>`;
 }
 function bindProgram() {
-  document.querySelectorAll("[data-day]").forEach((b) => (b.onclick = (e) => { e.stopPropagation(); previewDay(+b.dataset.day); }));
-  document.querySelectorAll("[data-stage]").forEach((c) => (c.onclick = () => previewStage(+c.dataset.stage)));
+  document.querySelectorAll("[data-stage]").forEach((b) => (b.onclick = () => { selStage = +b.dataset.stage; render(); }));
+  document.querySelectorAll("[data-day]").forEach((b) => (b.onclick = () => previewDay(+b.dataset.day)));
   const e = $("#btn-early");
-  if (e) e.onclick = (ev) => { ev.stopPropagation(); state.earlyTest = true; save(); tab = "today"; render(); toast("Test prévu pour ta prochaine séance"); };
+  if (e) e.onclick = () => { state.earlyTest = true; save(); tab = "today"; render(); toast("Test prévu pour ta prochaine séance"); };
+  $("#btn-sample").onclick = () => previewStage(selStage ?? Math.min(state.pos.stage, STAGES.length - 1));
 }
 function previewDay(d) {
   const isToday = d === state.pos.day;
   const s = isToday ? todaySession() : sessionAt({ ...state.pos, day: d });
   openOverlay(`
     <div class="runner-top"><span class="kicker">Aperçu · jour ${d}</span><button class="icon-btn" id="x">✕</button></div>
-    ${sessionCard(s)}
-    <div class="runner-actions">
-      ${isToday ? `<button class="btn" id="btn-run">Faire cette séance</button>`
-        : `<p class="small muted" style="text-align:center">${d < state.pos.day ? "Séance déjà faite." : "Cette séance arrive bientôt."}</p>`}
-    </div>`);
+    ${sessionHead(s)}<p class="small muted">${sessionNote(s)}</p>${blockList(s.blocks)}`,
+    isToday ? `<button class="btn" id="btn-run">Faire cette séance</button>`
+      : `<p class="small muted center">${d < state.pos.day ? "Séance déjà faite." : "Cette séance arrive bientôt."}</p>`);
   $("#x").onclick = closeOverlay;
   const r = $("#btn-run");
   if (r) r.onclick = () => runSession(s);
@@ -474,13 +762,11 @@ function previewStage(i) {
   const w = s.weeks[0];
   const p = s.photo ? state.photos[s.photo] : null;
   openOverlay(`
-    <div class="runner-top"><span class="kicker">Palier ${i + 1}</span><button class="icon-btn" id="x">✕</button></div>
-    <h1>${esc(s.title)}</h1>
-    <p class="muted">${esc(s.goal)}</p>
-    <div class="runner-fig">${figureSVG(EXERCISES[s.tests[s.tests.length - 1].ex].pose)}</div>
-    <h3>Séance planche (exemple)</h3>${blockList(w.A)}
-    <h3>Séance barre (exemple)</h3>${blockList(w.B)}
-    ${p ? `<button class="btn secondary" id="btn-photo">Revoir le test photo</button>` : ""}`);
+    <div class="runner-top"><span class="kicker">Palier ${i + 1} · séances types</span><button class="icon-btn" id="x">✕</button></div>
+    <h2>${esc(s.title)}</h2>
+    <div class="kicker">Séance planche</div>${blockList(adaptBlocks(w.A))}
+    <div class="kicker">Séance barre</div>${blockList(adaptBlocks(w.B))}`,
+    p ? `<button class="btn secondary" id="btn-photo">Revoir le test photo</button>` : "");
   $("#x").onclick = closeOverlay;
   const b = $("#btn-photo");
   if (b) b.onclick = () => openPhoto(s.photo);
@@ -490,74 +776,91 @@ function progressView() {
   const st = streak();
   const n = sessionsDone();
   const keys = ["lsit", "lean", "frog", "tuck", "adv", "oneLeg", "straddle", "full", "tuckFL"];
-  const recs = keys
-    .filter((k) => state.records[k])
-    .map((k) => `<li><div class="mini">${figureSVG(EXERCISES[k].pose)}</div><div class="what">${esc(EXERCISES[k].name)}</div><div class="dose"><b>${state.records[k]} s</b></div></li>`)
+  const recs = keys.filter((k) => state.records[k]).slice(0, 8)
+    .map((k) => `<div class="rec"><div class="mini">${figureSVG(EXERCISES[k].pose)}</div><div class="n">${esc(EXERCISES[k].name)}</div><b>${state.records[k]} s</b></div>`)
     .join("");
-
   const cal = [];
   const d = new Date();
   d.setDate(d.getDate() - 27);
   for (let i = 0; i < 28; i++) {
-    cal.push(`<span class="${state.activity[dateKey(d)] ? "on" : ""}" title="${dateKey(d)}"></span>`);
+    const k = dateKey(d);
+    cal.push(`<span class="${state.activity[k] ? "on" : ""}" style="${!state.activity[k] && inVacation(k) ? "background:var(--warn-soft)" : ""}"></span>`);
     d.setDate(d.getDate() + 1);
   }
-
-  const tests = state.history.filter((h) => h.kind === "T" && h.results).slice(-6).reverse()
-    .map((h) => `<li><div class="what">${esc(STAGES[h.stage].title)}<br><span class="small muted">${fmtDate(h.date)} · ${Object.entries(h.results).map(([k, v]) => `${esc(EXERCISES[k].name)} ${v} s`).join(", ")}</span></div><div class="dose">${h.passed ? "✓ réussi" : "à retenter"}</div></li>`)
-    .join("");
-
-  const photos = Object.entries(MILESTONES)
-    .filter(([k]) => state.photos[k])
-    .map(([k, m]) => {
-      const p = state.photos[k];
-      return `<li><div class="mini">${p.thumb ? `<img src="${p.thumb}" alt="" style="width:64px;border-radius:8px">` : figureSVG(EXERCISES[m.ex].pose)}</div>
-        <div class="what">${esc(m.title.replace("Test photo : ", ""))}<br><span class="small muted">${esc(p.summary || "")}</span></div>
-        <div class="dose">${p.passed ? "✓" : "à revoir"}</div></li>`;
-    })
-    .join("");
-
+  const lastTest = state.history.filter((h) => h.kind === "T" && h.results).slice(-1)[0];
+  const photos = Object.entries(MILESTONES).filter(([k]) => state.photos[k] && state.photos[k].thumb)
+    .map(([k, m]) => `<button class="th ${state.photos[k].passed ? "ok" : ""}" data-photo="${k}" style="background:none;border:0;padding:0"><img src="${state.photos[k].thumb}" alt="">${esc(EXERCISES[m.ex].name.split(" ")[0])}</button>`).join("");
   const done = Object.keys(state.stagePassed).length;
-  const badges = BADGES.map((b) => {
-    const got = state.badges[b.id];
-    return `<div class="badge ${got ? "got" : ""}" title="${esc(b.desc)}"><div class="medal">${esc(b.icon)}</div>
-      <div class="bname">${esc(b.name)}</div><div class="small muted">${got ? "obtenu" : esc(b.desc)}</div></div>`;
-  }).join("");
-
-  return `<h1>Progrès</h1>
-    <div class="card">
-      <div class="kicker">Paliers validés</div>
-      <div class="progress-bar"><span style="width:${Math.round((done / STAGES.length) * 100)}%"></span></div>
-      <p class="small muted">${done} sur ${STAGES.length} · ${n} séance${n > 1 ? "s" : ""} · série actuelle : ${st} jour${st > 1 ? "s" : ""}</p>
-      <div class="kicker" style="margin-top:12px">4 dernières semaines</div>
+  return `<h1 style="flex:none;margin:0">Progrès</h1>
+    <div class="stats">
+      <div class="stat"><b>${done}/${STAGES.length}</b><span>paliers</span></div>
+      <div class="stat"><b>${n}</b><span>séances</span></div>
+      <div class="stat"><b>${bestStreak()}</b><span>meilleure série</span></div>
+    </div>
+    <div class="card" style="flex:none">
+      <div class="kicker">4 dernières semaines · série actuelle ${st} j</div>
       <div class="calendar">${cal.join("")}</div>
     </div>
-    <div class="card"><h2>Records</h2>
-      ${recs ? `<ul class="block-list">${recs}</ul>` : `<p class="muted small">Tes meilleures tenues apparaîtront ici.</p>`}
-    </div>
-    ${tests ? `<div class="card"><h2>Derniers tests</h2><ul class="block-list">${tests}</ul></div>` : ""}
-    ${photos ? `<div class="card"><h2>Tests photo</h2><ul class="block-list">${photos}</ul></div>` : ""}
-    <h2>Badges</h2>
-    <div class="badges">${badges}</div>`;
+    <div class="card grow">
+      <div class="kicker">Records</div>
+      ${recs ? `<div class="recs">${recs}</div>` : `<p class="muted small">Tes meilleures tenues apparaîtront ici.</p>`}
+      ${lastTest ? `<div class="kicker" style="margin-top:1.2dvh">Dernier test · ${fmtDate(lastTest.date)}</div>
+        <p class="small" style="margin:0">${esc(STAGES[lastTest.stage].title)} : ${Object.entries(lastTest.results).map(([k, v]) => `${esc(EXERCISES[k].name)} ${v} s`).join(", ")} ${lastTest.passed ? "✓" : "· à retenter"}</p>` : ""}
+      ${photos ? `<div class="kicker" style="margin-top:1.2dvh">Tests photo</div><div class="thumbs">${photos}</div>` : ""}
+    </div>`;
 }
 
-/* ---------- Lecteur de séance ---------- */
+function badgesView() {
+  const got = BADGES.filter((b) => state.badges[b.id]).length;
+  const cells = BADGES.map((b, i) => {
+    const u = !!state.badges[b.id];
+    const p = u ? null : badgeProgress(b.id);
+    const label = u ? b.name : p && p.target > 1 ? `${p.cur}/${p.target}` : "???";
+    return `<button class="bcell ${u ? "" : "locked"}" data-badge="${i}"><div class="medal">${medalSVG(b, u)}</div><div class="bn">${esc(label)}</div></button>`;
+  }).join("");
+  return `<div class="collection-head"><h1 style="margin:0">Collection</h1><span class="muted small">${got} / ${BADGES.length}</span></div>
+    <div class="progress-bar" style="flex:none"><span style="width:${Math.round((got / BADGES.length) * 100)}%"></span></div>
+    <div class="gallery">${cells}</div>`;
+}
+function bindBadges() {
+  document.querySelectorAll("[data-badge]").forEach((c) => (c.onclick = () => showBadge(BADGES[+c.dataset.badge])));
+}
+function showBadge(b) {
+  const u = !!state.badges[b.id];
+  const p = badgeProgress(b.id);
+  if (u) sfx.badge();
+  openOverlay(`
+    <div class="runner-top"><span class="kicker">${u ? "Badge obtenu" : "Badge mystère"}</span><button class="icon-btn" id="x">✕</button></div>
+    <div class="badge-detail center" style="margin:auto 0">
+      <div class="medal ${u ? "medal-pop" : ""}">${medalSVG(b, u)}</div>
+      <h1>${u ? esc(b.name) : "???"}</h1>
+      ${u ? `<p class="muted">${esc(b.desc)}</p><p class="small">Obtenu le ${fmtDate(state.badges[b.id])}</p>`
+        : `<p>${esc(p.text)}</p>${p.target > 1 ? `<div class="progress-bar" style="max-width:240px;margin:1dvh auto"><span style="width:${Math.round((p.cur / p.target) * 100)}%"></span></div><p class="small muted">${p.cur} / ${p.target}</p>` : ""}`}
+    </div>`, `<button class="btn secondary" id="x2">Retour à la collection</button>`);
+  $("#x").onclick = closeOverlay;
+  $("#x2").onclick = closeOverlay;
+}
 
-let RUN = null; // état du lecteur
+/* ============================================================
+   Lecteur de séance
+   ============================================================ */
 
-function runSession(day) {
+let RUN = null;
+
+function runSession(s) {
+  sfx.unlock();
   const steps = [];
-  day.blocks.forEach((b, bi) => {
+  s.blocks.forEach((b, bi) => {
     const n = b.kind === "test" ? 1 : b.sets;
-    for (let s = 1; s <= n; s++) steps.push({ b, bi, s });
+    for (let k = 1; k <= n; k++) steps.push({ b, bi, s: k });
   });
-  RUN = { day, steps, i: 0, phase: "intro", t0: 0, dur: 0, paused: false, pausedLeft: 0, attempts: [], results: {}, timer: null, quitArmed: false };
+  RUN = { day: s, steps, i: 0, phase: "intro", t0: 0, dur: 0, paused: false, pausedLeft: 0, attempts: [], results: {}, timer: null, quitArmed: false };
   keepAwake(true);
   renderRunner();
 }
 
-function stepAt(i) { return RUN.steps[i]; }
-function clearTick() { if (RUN?.timer) { clearInterval(RUN.timer); RUN.timer = null; } }
+const stepAt = (i) => RUN.steps[i];
+function clearTick() { if (RUN && RUN.timer) { clearInterval(RUN.timer); RUN.timer = null; } }
 
 function startCountdown(phase, seconds) {
   clearTick();
@@ -575,15 +878,14 @@ function startStopwatch() {
   RUN.t0 = Date.now();
   RUN.paused = false;
   renderRunner();
-  beep(1200, 0.2);
-  say("Go");
+  sfx.go();
+  say(pick(LINES.go));
   RUN.timer = setInterval(() => {
     const el = $("#tm");
     if (el) el.textContent = ((Date.now() - RUN.t0) / 1000).toFixed(1);
   }, 100);
 }
-
-function remaining() { return Math.max(0, RUN.dur - (Date.now() - RUN.t0) / 1000); }
+const remaining = () => Math.max(0, RUN.dur - (Date.now() - RUN.t0) / 1000);
 
 function tick() {
   if (!RUN || RUN.paused) return;
@@ -593,51 +895,48 @@ function tick() {
   if (el) el.textContent = sec;
   if (sec !== RUN.lastSec) {
     RUN.lastSec = sec;
-    if (RUN.phase === "prep" && sec > 0) beep(660, 0.1);
-    if ((RUN.phase === "rest" || RUN.phase === "testRest") && sec <= 3 && sec > 0) beep(660, 0.1);
-    if (RUN.phase === "hold" && sec <= 3 && sec > 0) beep(990, 0.06, 0.15);
+    if (RUN.phase === "prep" && sec > 0) sfx.tick(sec);
+    if ((RUN.phase === "rest" || RUN.phase === "testRest") && sec <= 3 && sec > 0) sfx.tick(sec);
+    if (RUN.phase === "hold" && sec <= 3 && sec > 0) sfx.lastSecs();
   }
-  if (left <= 0) {
-    clearTick();
-    onPhaseEnd();
-  }
+  if (left <= 0) { clearTick(); onPhaseEnd(); }
 }
 
 function onPhaseEnd() {
   const st = stepAt(RUN.i);
   if (RUN.phase === "prep") {
-    beep(1200, 0.25);
+    sfx.go();
     buzz(150);
-    say("Go");
+    say(pick(LINES.go));
     startCountdown("hold", st.b.value);
   } else if (RUN.phase === "hold") {
-    beep(520, 0.45);
+    sfx.holdEnd();
     buzz([200, 80, 200]);
-    const ex = st.b.ex;
-    if (!["wrist", "stretch", "hollow", "hang"].includes(ex)) {
-      state.records[ex] = Math.max(state.records[ex] || 0, st.b.value);
+    if (!["wrist", "stretch", "hollow", "hang", "superman"].includes(st.b.ex)) {
+      state.records[st.b.ex] = Math.max(state.records[st.b.ex] || 0, st.b.value);
     }
-    afterSet();
+    afterSet(true);
   } else if (RUN.phase === "rest") {
     nextStep();
   } else if (RUN.phase === "testRest") {
+    sfx.go();
     RUN.phase = "testReady";
     renderRunner();
   }
 }
 
-function afterSet() {
+function afterSet(spoke = false) {
   const st = stepAt(RUN.i);
   const nxt = stepAt(RUN.i + 1);
   if (!nxt) return finishRunner();
   if (nxt.bi === st.bi && st.b.rest > 0) {
-    say("Repos");
+    say(spoke && Math.random() < 0.5 ? `${pick(LINES.holdEnd)}. ${pick(LINES.rest)}` : pick(LINES.rest));
     startCountdown("rest", st.b.rest);
   } else {
+    if (spoke) say(pick(LINES.holdEnd));
     nextStep();
   }
 }
-
 function nextStep() {
   const prev = stepAt(RUN.i);
   RUN.i++;
@@ -647,39 +946,27 @@ function nextStep() {
   if (st.b.kind === "hold") startCountdown("prep", 3);
   else { RUN.phase = "reps"; renderRunner(); }
 }
-
 function goFromIntro() {
+  sfx.unlock();
   const st = stepAt(RUN.i);
-  beep(0, 0.001, 0.0001); // débloque l'audio sur iOS
   if (st.b.kind === "hold") startCountdown("prep", 3);
   else if (st.b.kind === "reps") { RUN.phase = "reps"; renderRunner(); }
   else { RUN.phase = "testReady"; renderRunner(); }
 }
-
 function skip() {
   clearTick();
   const st = stepAt(RUN.i);
   if (RUN.phase === "rest") return nextStep();
   if (RUN.phase === "testRest") { RUN.phase = "testReady"; return renderRunner(); }
   if (st.b.kind === "test") return endTestBlock();
-  // On passe toute la série en cours
   afterSet();
 }
-
 function togglePause() {
   if (!RUN.timer && !RUN.paused) return;
-  if (!RUN.paused) {
-    RUN.paused = true;
-    RUN.pausedLeft = remaining();
-    clearTick();
-  } else {
-    RUN.paused = false;
-    RUN.t0 = Date.now() - (RUN.dur - RUN.pausedLeft) * 1000;
-    RUN.timer = setInterval(tick, 100);
-  }
+  if (!RUN.paused) { RUN.paused = true; RUN.pausedLeft = remaining(); clearTick(); }
+  else { RUN.paused = false; RUN.t0 = Date.now() - (RUN.dur - RUN.pausedLeft) * 1000; RUN.timer = setInterval(tick, 100); }
   renderRunner();
 }
-
 function quitRunner() {
   if (!RUN.quitArmed) {
     RUN.quitArmed = true;
@@ -693,8 +980,6 @@ function quitRunner() {
   keepAwake(false);
   closeOverlay();
 }
-
-// Fin d'un exercice testé : on garde la meilleure tenue et on passe à la suite
 function endTestBlock() {
   clearTick();
   const st = stepAt(RUN.i);
@@ -705,12 +990,17 @@ function endTestBlock() {
   RUN.phase = "intro";
   renderRunner();
 }
-
 function finishRunner() {
   clearTick();
   RUN.phase = "finish";
-  beep(880, 0.15); setTimeout(() => beep(1320, 0.3), 180);
-  say("Séance terminée. Bravo !");
+  const d = RUN.day;
+  if (d.type === "T") {
+    const pass = d.stage.tests.every((t) => (RUN.results[t.ex] || 0) >= t.target);
+    if (pass) { sfx.success(); say(pick(LINES.pass)); } else { sfx.fail(); say(pick(LINES.fail)); }
+  } else {
+    sfx.sessionEnd();
+    say(pick(LINES.end));
+  }
   renderRunner();
 }
 
@@ -720,20 +1010,19 @@ function renderRunner() {
   const st = stepAt(RUN.i) || steps[steps.length - 1];
   const ex = EXERCISES[st.b.ex];
   const prog = steps.map((_, k) => `<span class="${k < RUN.i || RUN.phase === "finish" ? "on" : ""}"></span>`).join("");
-  const top = `<div class="runner-top"><span class="kicker">${esc(day.title)}</span>
+  const head = `<div class="runner-top"><span class="kicker">${esc(day.title)}</span>
     <button class="icon-btn" id="btn-quit">✕</button></div><div class="runner-progress">${prog}</div>`;
   const setLabel = st.b.sets > 1 && st.b.kind !== "test" ? ` · série ${st.s}/${st.b.sets}` : "";
   const nextInfo = () => {
     const n = stepAt(RUN.i + 1);
     if (!n) return "Dernière série";
     if (n.bi === st.bi) return `Ensuite : série ${n.s}/${n.b.sets}`;
-    return `Ensuite : ${EXERCISES[n.b.ex].name}`;
+    return `Ensuite : ${exName(n.b)}`;
   };
-  let body = "";
+  let top = head, bottom = "";
 
   if (RUN.phase === "finish") {
     const isTest = day.type === "T";
-    const lastEx = day.blocks[day.blocks.length - 1].ex;
     let res = "";
     if (isTest) {
       const rows = day.stage.tests.map((t) => {
@@ -743,77 +1032,68 @@ function renderRunner() {
       const pass = day.stage.tests.every((t) => (RUN.results[t.ex] || 0) >= t.target);
       res = `<ul class="checklist">${rows}</ul>
         <div class="card ${pass ? "accent" : "warn"} small">${pass
-          ? `<b>Palier validé !</b> ${day.early ? "Tu passes directement au palier suivant." : "Le palier suivant commence après le repos de demain."}`
-          : day.early ? "Pas encore : tu reprends tes séances là où tu en étais. Tu pourras retenter plus tard."
-          : "Pas encore : une semaine de consolidation, puis on retente le test. C'est normal, chacun son rythme."}</div>`;
+          ? `<b>Palier validé ✦</b> ${day.early ? "Tu passes directement au palier suivant." : "Le palier suivant commence après le repos de demain."}`
+          : day.early ? "Pas encore : tu reprends tes séances là où tu en étais."
+          : "Pas encore : une semaine de consolidation, puis on retente. Chacun son rythme."}</div>`;
     }
-    body = `
-      <div class="runner-fig">${figureSVG(EXERCISES[isTest ? lastEx : day.blocks.find((b) => b.ex !== "wrist")?.ex || "lsit"].pose)}</div>
-      <h1 style="text-align:center">${isTest ? "Test terminé" : "Séance terminée"}</h1>
-      ${res}
-      <p style="text-align:center" class="muted">Comment c'était ?</p>
-      <div class="feel" id="feel">
-        <button data-f="easy">Facile</button><button data-f="ok" class="sel">Bien</button><button data-f="hard">Trop dur</button>
-      </div>
-      <p class="small muted" id="feel-hint" hidden>Pas de souci : tu peux la refaire demain avant de passer à la suite. La progression se fait aussi comme ça.</p>
-      <div class="runner-actions">
-        <button class="btn" id="btn-done">Valider la séance</button>
-        <button class="btn ghost" id="btn-repeat" hidden>Je la refais demain</button>
-      </div>`;
+    const mainEx = isTest ? day.blocks[day.blocks.length - 1].ex : (day.blocks.find((b) => b.ex !== "wrist") || day.blocks[0]).ex;
+    top += `<div class="runner-fig sm">${figureSVG(EXERCISES[mainEx].pose)}</div>
+      <h1 class="center">${isTest ? "Test terminé" : day.type === "X" ? "Express bouclée ⚡" : "Séance terminée ✦"}</h1>${res}`;
+    bottom = `<p class="center muted small" style="margin:0">Comment c'était ?</p>
+      <div class="feel" id="feel"><button data-f="easy">Facile</button><button data-f="ok" class="sel">Bien</button><button data-f="hard">Trop dur</button></div>
+      <p class="small muted" id="feel-hint" hidden>Pas de souci : tu peux la refaire demain avant de passer à la suite.</p>
+      <button class="btn" id="btn-done">Valider</button>
+      <button class="btn ghost" id="btn-repeat" hidden>Je la refais demain</button>`;
   } else if (RUN.phase === "intro") {
-    body = `
-      <div class="kicker">${esc(ex.name)}${st.b.kind === "test" ? " · test" : ""}</div>
-      <h1>${st.b.kind === "test" ? "Tenue maximale" : dose(st.b)}</h1>
-      <div class="runner-fig">${figureSVG(ex.pose)}</div>
-      <ol class="cues">${ex.cues.map((c) => `<li>${esc(c)}</li>`).join("")}</ol>
-      ${st.b.kind === "test" ? `<p class="small">3 essais. Démarre le chrono quand tu es en position, arrête-le dès que la posture se dégrade.</p>` : ""}
-      <div class="runner-actions"><button class="btn" id="btn-intro-go">${st.b.kind === "hold" ? "Go (3 s pour te placer)" : "Go"}</button></div>`;
-  } else if (RUN.phase === "prep" || RUN.phase === "hold" || RUN.phase === "rest") {
+    top += `<div class="kicker">${esc(exName(st.b))}${st.b.kind === "test" ? " · test" : ""}</div>
+      <h1>${st.b.kind === "test" ? `Tenue max · objectif ${st.b.target} s` : dose(st.b)}</h1>
+      <div class="runner-fig">${figureSVG(ex.pose)}</div>`;
+    bottom = `<ol class="cues">${exCues(st.b).map((c) => `<li>${esc(c)}</li>`).join("")}</ol>
+      ${st.b.kind === "test" ? `<p class="small" style="margin:0 0 .8dvh">3 essais. Lance le chrono en position, arrête-le dès que la posture se dégrade.</p>` : ""}
+      <button class="btn" id="btn-intro-go">${st.b.kind === "hold" ? "Go (3 s pour te placer)" : "Go"}</button>`;
+  } else if (["prep", "hold", "rest"].includes(RUN.phase)) {
     const label = RUN.phase === "prep" ? "En position" : RUN.phase === "hold" ? "Tiens !" : "Repos";
     const cls = RUN.phase === "hold" ? "go" : RUN.phase === "rest" ? "rest" : "";
     const left = RUN.paused ? RUN.pausedLeft : remaining();
-    body = `
-      <div class="kicker">${esc(ex.name)}${setLabel}</div>
+    top += `<div class="kicker">${esc(exName(st.b))}${setLabel}</div>
       <div class="runner-fig">${figureSVG(ex.pose)}</div>
       <div class="phase ${cls}">${RUN.paused ? "Pause" : label}</div>
-      <div class="timer" id="tm">${Math.ceil(left)}</div>
-      <div class="next-up">${RUN.phase === "rest" ? esc(nextInfo()) : esc(ex.cues[ex.cues.length - 1])}</div>
-      <div class="runner-actions row">
+      <div class="timer" id="tm">${Math.ceil(left)}</div>`;
+    bottom = `<div class="next-up">${RUN.phase === "rest" ? esc(nextInfo()) : esc(exCues(st.b)[exCues(st.b).length - 1])}</div>
+      <div class="row" style="margin-top:1dvh">
         <button class="btn secondary" id="btn-pause">${RUN.paused ? "Reprendre" : "Pause"}</button>
         <button class="btn ghost" id="btn-skip">${RUN.phase === "rest" ? "Passer le repos" : "Passer"}</button>
       </div>`;
   } else if (RUN.phase === "reps") {
-    body = `
-      <div class="kicker">${esc(ex.name)}${setLabel}</div>
+    top += `<div class="kicker">${esc(exName(st.b))}${setLabel}</div>
       <div class="runner-fig">${figureSVG(ex.pose)}</div>
       <div class="phase go">À toi</div>
-      <div class="timer small">${st.b.value} rép.</div>
-      <div class="next-up">${esc(ex.cues[ex.cues.length - 1])}</div>
-      <div class="runner-actions"><button class="btn" id="btn-reps">Fait</button></div>`;
-  } else if (RUN.phase === "testReady" || RUN.phase === "testRun" || RUN.phase === "testRest") {
+      <div class="timer small">${st.b.value} rép.</div>`;
+    bottom = `<div class="next-up">${esc(exCues(st.b)[exCues(st.b).length - 1])}</div>
+      <button class="btn" id="btn-reps" style="margin-top:1dvh">Fait</button>`;
+  } else {
     const k = RUN.attempts.length + (RUN.phase === "testRest" ? 0 : 1);
     const best = RUN.attempts.length ? Math.max(...RUN.attempts) : 0;
     const chips = RUN.attempts.map((a) => `<span class="${a === best ? "best" : ""}">${a.toFixed(1)} s</span>`).join("");
-    let main = "";
+    top += `<div class="kicker">${esc(exName(st.b))} · objectif ${st.b.target} s</div>
+      <div class="runner-fig">${figureSVG(ex.pose)}</div>
+      <div class="attempts">${chips}</div>`;
     if (RUN.phase === "testReady") {
-      main = `<div class="phase">Essai ${k}/3</div><div class="timer">0.0</div>
-        <div class="runner-actions"><button class="btn" id="btn-sw-start">Démarrer le chrono</button>
-        ${RUN.attempts.length ? `<button class="btn ghost" id="btn-test-end">Terminer le test</button>` : ""}</div>`;
+      top += `<div class="phase">Essai ${k}/3</div><div class="timer">0.0</div>`;
+      bottom = `<button class="btn" id="btn-sw-start">Démarrer le chrono</button>
+        ${RUN.attempts.length ? `<button class="btn ghost" id="btn-test-end">Terminer ce test</button>` : ""}`;
     } else if (RUN.phase === "testRun") {
-      main = `<div class="phase go">Essai ${k}/3 · tiens !</div><div class="timer" id="tm">0.0</div>
-        <div class="runner-actions"><button class="btn" id="btn-sw-stop" style="padding:28px">Stop</button></div>`;
+      top += `<div class="phase go">Essai ${k}/3 · tiens !</div><div class="timer" id="tm">0.0</div>`;
+      bottom = `<button class="btn" id="btn-sw-stop" style="padding:3.5dvh">Stop</button>`;
     } else {
       const left = RUN.paused ? RUN.pausedLeft : remaining();
-      main = `<div class="phase rest">Récupère</div><div class="timer" id="tm">${Math.ceil(left)}</div>
-        <div class="runner-actions row"><button class="btn secondary" id="btn-skip">Essai suivant</button>
+      top += `<div class="phase rest">Récupère</div><div class="timer" id="tm">${Math.ceil(left)}</div>`;
+      bottom = `<div class="row"><button class="btn secondary" id="btn-skip">Essai suivant</button>
         <button class="btn ghost" id="btn-test-end">Terminer</button></div>`;
     }
-    body = `<div class="kicker">${esc(ex.name)} · test</div>
-      <div class="runner-fig">${figureSVG(ex.pose)}</div>
-      <div class="attempts">${chips}</div>${main}`;
   }
 
-  openOverlay(top + body);
+  openOverlay(top, bottom);
   bindRunner();
 }
 
@@ -823,15 +1103,16 @@ function bindRunner() {
   on("btn-intro-go", goFromIntro);
   on("btn-pause", togglePause);
   on("btn-skip", skip);
-  on("btn-reps", () => { beep(880, 0.08); afterSet(); });
+  on("btn-reps", () => { sfx.rep(); afterSet(); });
   on("btn-sw-start", startStopwatch);
   on("btn-sw-stop", () => {
     clearTick();
     const t = (Date.now() - RUN.t0) / 1000;
     RUN.attempts.push(Math.round(t * 10) / 10);
-    beep(520, 0.3);
+    sfx.holdEnd();
     buzz(200);
     if (RUN.attempts.length >= 3) return endTestBlock();
+    say(pick(LINES.rest));
     startCountdown("testRest", stepAt(RUN.i).b.rest || 45);
   });
   on("btn-test-end", () => endTestBlock());
@@ -860,64 +1141,55 @@ function endSession(feeling, repeat) {
   RUN = null;
   keepAwake(false);
   const outcome = completeSession(day, { feeling, repeat, results });
-  if (outcome === "passed" && day.stage.photo && !state.photos[day.stage.photo]?.passed) {
-    openPhoto(day.stage.photo, day.stageIndex);
+  if (outcome === "passed" && day.stage.photo && !(state.photos[day.stage.photo] && state.photos[day.stage.photo].passed)) {
+    openPhoto(day.stage.photo);
   } else {
     closeOverlay();
     if (repeat) toast("Noté. Elle t'attend demain.");
   }
 }
 
-/* ---------- Test photo ---------- */
+/* ============================================================
+   Test photo
+   ============================================================ */
 
-let P = null; // état du test photo
+let P = null;
 
 function openPhoto(milestone) {
-  P = { milestone, stream: null, facing: "environment", blob: null, url: null };
+  P = { milestone, stream: null, facing: "environment", url: null };
   renderPhotoIntro();
 }
-
 function closePhoto() {
   stopCamera();
-  if (P?.url) URL.revokeObjectURL(P.url);
+  if (P && P.url) URL.revokeObjectURL(P.url);
   P = null;
   closeOverlay();
 }
-
-function photoTop() {
-  return `<div class="runner-top"><span class="kicker">${esc(MILESTONES[P.milestone].title)}</span>
-    <button class="icon-btn" id="btn-px">✕</button></div>`;
-}
-function bindPhotoTop() { $("#btn-px").onclick = closePhoto; }
+const photoHead = () => `<div class="runner-top"><span class="kicker">${esc(MILESTONES[P.milestone].title)}</span><button class="icon-btn" id="btn-px">✕</button></div>`;
+const bindPhotoHead = () => { $("#btn-px").onclick = closePhoto; };
 
 function renderPhotoIntro() {
   const m = MILESTONES[P.milestone];
   const prev = state.photos[P.milestone];
   const hasCam = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
-  openOverlay(`${photoTop()}
-    <div class="runner-fig">${figureSVG(EXERCISES[m.ex].pose)}</div>
-    ${prev ? `<div class="card ${prev.passed ? "accent" : "warn"}"><b>${prev.passed ? "Déjà validé" : "Dernier essai à revoir"}</b>
-      <p class="small" style="margin:4px 0 0">${esc(prev.summary || "")}</p></div>` : ""}
-    <h3>Ce qu'on va regarder</h3>
-    <ul class="cues" style="color:inherit">${m.criteria.map((c) => `<li>${esc(c)}</li>`).join("")}</ul>
-    <h3>Pour une bonne photo</h3>
-    <ul class="cues">
-      <li>Téléphone posé au sol ou sur un meuble, à 2-3 m, de profil.</li>
-      <li>Tout le corps et les parallettes dans le cadre, bonne lumière.</li>
-      <li>Utilise le retardateur pour avoir le temps de te mettre en position.</li>
-    </ul>
-    <div class="runner-actions">
-      ${hasCam ? `<button class="btn" id="btn-cam">Retardateur 10 s</button>` : ""}
+  openOverlay(`${photoHead()}
+    <div class="runner-fig sm">${figureSVG(EXERCISES[m.ex].pose)}</div>
+    ${prev ? `<div class="card ${prev.passed ? "accent" : "warn"} small" style="flex:none;margin-bottom:.8dvh"><b>${prev.passed ? "Déjà validé" : "Dernier essai à revoir"}</b> · <span class="clamp2">${esc(prev.summary || "")}</span></div>` : ""}
+    <div class="kicker">Ce que Claude va regarder</div>
+    <ul class="cues" style="color:inherit">${m.criteria.map((c) => `<li>${esc(c)}</li>`).join("")}</ul>`,
+    `<p class="small muted" style="margin:0 0 1dvh">Téléphone posé à 2-3 m, de profil, tout le corps et le matériel dans le cadre.${foldable() ? " Pliable ? Plie-le à 90° et pose-le au sol." : ""}</p>
+    ${hasCam ? `<button class="btn" id="btn-cam">Retardateur 10 s</button>` : ""}
+    <div class="row" style="margin-top:.8dvh">
       <button class="btn ${hasCam ? "secondary" : ""}" id="btn-file">Choisir une photo</button>
-      <input type="file" id="file" accept="image/*" hidden />
       <button class="btn ghost" id="btn-later">Plus tard</button>
-    </div>`);
-  bindPhotoTop();
+    </div>
+    <input type="file" id="file" accept="image/*" hidden />`);
+  bindPhotoHead();
   const cam = $("#btn-cam");
   if (cam) cam.onclick = renderCamera;
   $("#btn-file").onclick = () => $("#file").click();
   $("#file").onchange = async (e) => {
-    const f = e.target.files?.[0];
+    const f = e.target.files && e.target.files[0];
     if (!f) return;
     try { await setPhoto(f); renderPreview(); }
     catch { toast("Impossible de lire cette image."); }
@@ -926,23 +1198,19 @@ function renderPhotoIntro() {
 }
 
 async function renderCamera() {
-  openOverlay(`${photoTop()}
-    <div class="cam-wrap"><video id="vid" playsinline autoplay muted></video><div class="cam-count" id="cc"></div></div>
-    <p class="small muted" style="text-align:center;margin-top:8px">Cadre-toi de profil, puis lance le retardateur.</p>
-    <div class="runner-actions">
-      <button class="btn" id="btn-shoot">Lancer le retardateur (10 s)</button>
-      <div class="row" style="margin-top:10px">
-        <button class="btn ghost" id="btn-flip">Changer de caméra</button>
-        <button class="btn ghost" id="btn-back">Retour</button>
-      </div>
+  openOverlay(`${photoHead()}
+    <div class="cam-wrap"><video id="vid" playsinline autoplay muted></video><div class="cam-count" id="cc"></div></div>`,
+    `<button class="btn" id="btn-shoot">Lancer le retardateur (10 s)</button>
+    <div class="row" style="margin-top:.8dvh">
+      <button class="btn ghost" id="btn-flip">Changer de caméra</button>
+      <button class="btn ghost" id="btn-back">Retour</button>
     </div>`);
-  bindPhotoTop();
+  bindPhotoHead();
   $("#btn-back").onclick = () => { stopCamera(); renderPhotoIntro(); };
   $("#btn-flip").onclick = async () => { P.facing = P.facing === "environment" ? "user" : "environment"; await startCamera(); };
   $("#btn-shoot").onclick = shootWithTimer;
   await startCamera();
 }
-
 async function startCamera() {
   stopCamera();
   try {
@@ -955,23 +1223,22 @@ async function startCamera() {
   }
 }
 function stopCamera() {
-  if (P?.stream) { P.stream.getTracks().forEach((t) => t.stop()); P.stream = null; }
+  if (P && P.stream) { P.stream.getTracks().forEach((t) => t.stop()); P.stream = null; }
 }
-
 function shootWithTimer() {
-  const btn = $("#btn-shoot");
-  btn.disabled = true;
+  sfx.unlock();
+  $("#btn-shoot").disabled = true;
   let n = 10;
   const cc = $("#cc");
   cc.textContent = n;
-  beep(660, 0.1);
+  sfx.tick(3);
   const iv = setInterval(async () => {
     n--;
     if (!P || !$("#vid")) return clearInterval(iv);
-    if (n > 0) { cc.textContent = n; beep(n <= 3 ? 990 : 660, 0.1); return; }
+    if (n > 0) { cc.textContent = n; if (n <= 3) sfx.tick(n); else bell(72, 0, 0.1, 0.08); return; }
     clearInterval(iv);
     cc.textContent = "";
-    beep(1400, 0.2);
+    sfx.go();
     const v = $("#vid");
     const c = document.createElement("canvas");
     c.width = v.videoWidth; c.height = v.videoHeight;
@@ -982,61 +1249,46 @@ function shootWithTimer() {
     renderPreview();
   }, 1000);
 }
-
-async function loadImage(blob) {
+async function setPhoto(blob) {
   const url = URL.createObjectURL(blob);
   const img = new Image();
   img.src = url;
   await img.decode();
-  return { img, url };
-}
-function resizeTo(img, max, q) {
-  const s = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
-  const c = document.createElement("canvas");
-  c.width = Math.round(img.naturalWidth * s);
-  c.height = Math.round(img.naturalHeight * s);
-  c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
-  return c.toDataURL("image/jpeg", q);
-}
-async function setPhoto(blob) {
-  const { img, url } = await loadImage(blob);
   if (P.url) URL.revokeObjectURL(P.url);
   P.url = url;
-  P.full = resizeTo(img, 1280, 0.85);
-  P.thumb = resizeTo(img, 200, 0.7);
+  const resize = (max, q) => {
+    const s = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement("canvas");
+    c.width = Math.round(img.naturalWidth * s);
+    c.height = Math.round(img.naturalHeight * s);
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+    return c.toDataURL("image/jpeg", q);
+  };
+  P.full = resize(1280, 0.85);
+  P.thumb = resize(200, 0.7);
 }
 
 function renderPreview() {
-  openOverlay(`${photoTop()}
-    <img class="photo-preview" src="${P.full}" alt="Ta photo" />
-    <div class="runner-actions">
-      <button class="btn" id="btn-analyse">${CONFIG.analyseUrl ? "Analyser ma posture" : "Vérifier moi-même"}</button>
-      <button class="btn ghost" id="btn-retake">Reprendre une photo</button>
-    </div>`);
-  bindPhotoTop();
+  openOverlay(`${photoHead()}<img class="photo-preview" src="${P.full}" alt="Ta photo" />`,
+    `<button class="btn" id="btn-analyse">${CONFIG.analyseUrl ? "Analyser ma posture" : "Vérifier moi-même"}</button>
+    <button class="btn ghost" id="btn-retake">Reprendre une photo</button>`);
+  bindPhotoHead();
   $("#btn-retake").onclick = renderPhotoIntro;
   $("#btn-analyse").onclick = CONFIG.analyseUrl ? analyse : () => renderSelfCheck();
 }
 
 async function analyse() {
   const m = MILESTONES[P.milestone];
-  openOverlay(`${photoTop()}
-    <img class="photo-preview" src="${P.full}" alt="" style="opacity:.6" />
-    <div class="spinner"></div>
-    <p style="text-align:center" class="muted">Claude regarde ta posture…</p>`);
-  bindPhotoTop();
+  openOverlay(`${photoHead()}<img class="photo-preview" src="${P.full}" alt="" style="opacity:.6" />`,
+    `<div class="spinner"></div><p class="center muted">Claude regarde ta posture…</p>`);
+  bindPhotoHead();
   try {
     const ctrl = new AbortController();
     const to = setTimeout(() => ctrl.abort(), 90000);
     const res = await fetch(CONFIG.analyseUrl, {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${CONFIG.analyseKey}`, apikey: CONFIG.analyseKey },
-      body: JSON.stringify({
-        milestone: P.milestone,
-        exercise: EXERCISES[m.ex].name,
-        criteria: m.criteria,
-        image: P.full.split(",")[1],
-      }),
+      body: JSON.stringify({ milestone: P.milestone, exercise: EXERCISES[m.ex].name, criteria: m.criteria, image: P.full.split(",")[1] }),
       signal: ctrl.signal,
     });
     clearTimeout(to);
@@ -1057,58 +1309,52 @@ function storePhoto(entry) {
 }
 
 function renderResult(data) {
-  const labels = { valide: ["Posture validée", "ok"], presque: ["Presque !", "mid"], a_corriger: ["À corriger", "ko"], illisible: ["Photo difficile à lire", "ko"] };
+  const labels = { valide: ["Posture validée ✦", "ok"], presque: ["Presque !", "mid"], a_corriger: ["À corriger", "ko"], illisible: ["Photo difficile à lire", "ko"] };
   const [label, cls] = labels[data.verdict] || labels.a_corriger;
   const passed = data.verdict === "valide";
-  if (data.verdict !== "illisible") {
-    storePhoto({ verdict: data.verdict, summary: data.summary, criteria: data.criteria, tips: data.tips, source: "claude", passed });
-  }
-  const crit = (data.criteria || [])
-    .map((c) => `<li><span class="mark ${c.ok ? "ok" : "ko"}">${c.ok ? "✓" : "✗"}</span><div><b>${esc(c.label)}</b><br><span class="small muted">${esc(c.comment)}</span></div></li>`)
-    .join("");
-  const tips = (data.tips || []).map((t) => `<li>${esc(t)}</li>`).join("");
+  if (passed) sfx.success(); else sfx.fail();
+  if (data.verdict !== "illisible") storePhoto({ verdict: data.verdict, summary: data.summary, criteria: data.criteria, tips: data.tips, source: "claude", passed });
   const stageIdx = STAGES.findIndex((x) => x.photo === P.milestone);
   const canConso = data.verdict === "a_corriger" && stageIdx >= 0 && state.stagePassed[STAGES[stageIdx].id] && state.pos.stage <= stageIdx + 1;
-  openOverlay(`${photoTop()}
-    <img class="photo-preview" src="${P.full}" alt="" />
-    <div class="verdict ${cls}">${label}</div>
-    <p>${esc(data.summary)}</p>
-    ${crit ? `<ul class="checklist">${crit}</ul>` : ""}
-    ${tips ? `<h3>Conseils</h3><ul class="cues" style="color:inherit">${tips}</ul>` : ""}
-    ${canConso ? `<div class="card warn small">Le test de tenue est réussi, mais la posture n'est pas encore propre. Tu peux consolider une semaine sur ce palier avant de continuer, ou passer à la suite en gardant ces conseils en tête.</div>` : ""}
-    <div class="runner-actions">
-      ${canConso ? `<button class="btn" id="btn-conso">Consolider une semaine</button>` : ""}
-      <button class="btn ${canConso ? "secondary" : ""}" id="btn-close">${passed ? "Super" : canConso ? "Continuer quand même" : "Compris"}</button>
-      ${passed ? "" : `<button class="btn ghost" id="btn-again">Réessayer avec une autre photo</button>`}
+  const crit = (data.criteria || [])
+    .map((c) => `<li><span class="mark ${c.ok ? "ok" : "ko"}">${c.ok ? "✓" : "✗"}</span><div><b>${esc(c.label)}</b> <span class="muted">${esc(c.comment)}</span></div></li>`)
+    .join("");
+  const tips = (data.tips || []).slice(0, 2).map((t) => `<li>${esc(t)}</li>`).join("");
+  openOverlay(`${photoHead()}
+    <div class="photo-row"><img src="${P.full}" alt=""><div><div class="verdict ${cls}">${label}</div><p class="small" style="margin:0">${esc(data.summary)}</p></div></div>
+    <div class="scroll-soft" style="margin-top:.8dvh"><ul class="checklist">${crit}</ul>
+    ${tips ? `<div class="kicker">Conseils</div><ul class="cues" style="color:inherit">${tips}</ul>` : ""}</div>`,
+    `${canConso ? `<p class="small muted" style="margin:0 0 .8dvh">Tenue réussie mais posture à reprendre : consolide une semaine, ou continue avec ces conseils.</p>
+      <button class="btn" id="btn-conso">Consolider une semaine</button>` : ""}
+    <div class="row" style="margin-top:.8dvh">
+      <button class="btn ${canConso ? "secondary" : ""}" id="btn-close">${passed ? "Super" : canConso ? "Continuer" : "Compris"}</button>
+      ${passed ? "" : `<button class="btn ghost" id="btn-again">Nouvelle photo</button>`}
     </div>`);
-  bindPhotoTop();
+  bindPhotoHead();
   $("#btn-close").onclick = closePhoto;
-  const cb = $("#btn-conso");
-  if (cb) cb.onclick = () => { consolidate(stageIdx); toast("Semaine de consolidation ajoutée"); closePhoto(); };
   const a = $("#btn-again");
   if (a) a.onclick = renderPhotoIntro;
+  const cb = $("#btn-conso");
+  if (cb) cb.onclick = () => { consolidate(stageIdx); toast("Semaine de consolidation ajoutée"); closePhoto(); };
 }
 
 function renderSelfCheck(errorMsg) {
   const m = MILESTONES[P.milestone];
-  openOverlay(`${photoTop()}
-    <img class="photo-preview" src="${P.full}" alt="" />
-    ${errorMsg ? `<div class="card warn small">L'analyse automatique n'a pas marché (${esc(errorMsg)}). Vérifie toi-même, ou réessaie plus tard.</div>` : ""}
-    <div class="row" style="align-items:center;margin-bottom:10px">
-      <div style="flex:1;color:var(--text)">${figureSVG(EXERCISES[m.ex].pose)}</div>
-      <p class="small muted" style="flex:1.4;margin:0">Compare ta photo avec la posture de référence et coche ce qui est bon.</p>
-    </div>
-    <ul class="checklist" id="sc">${m.criteria.map((c, i) => `<li><label><input type="checkbox" data-i="${i}"><span>${esc(c)}</span></label></li>`).join("")}</ul>
-    <div class="runner-actions">
-      <button class="btn" id="btn-self-ok" disabled>Tout est bon, je valide</button>
-      ${errorMsg ? `<button class="btn secondary" id="btn-retry">Réessayer l'analyse</button>` : ""}
-      <button class="btn ghost" id="btn-self-later">Je retravaille et je réessaie plus tard</button>
+  openOverlay(`${photoHead()}
+    <div class="photo-row"><img src="${P.full}" alt=""><div style="flex:1;height:14dvh;color:var(--text)">${figureSVG(EXERCISES[m.ex].pose)}</div></div>
+    ${errorMsg ? `<p class="small" style="color:var(--warn);margin:.8dvh 0">L'analyse automatique n'a pas marché (${esc(errorMsg)}). Vérifie toi-même, ou réessaie plus tard.</p>` : `<p class="small muted" style="margin:.8dvh 0">Compare avec la posture de référence et coche ce qui est bon.</p>`}
+    <ul class="checklist" id="sc">${m.criteria.map((c, i) => `<li><label><input type="checkbox" data-i="${i}"><span>${esc(c)}</span></label></li>`).join("")}</ul>`,
+    `<button class="btn" id="btn-self-ok" disabled>Tout est bon, je valide</button>
+    <div class="row" style="margin-top:.8dvh">
+      ${errorMsg ? `<button class="btn secondary" id="btn-retry">Réessayer</button>` : ""}
+      <button class="btn ghost" id="btn-self-later">Plus tard</button>
     </div>`);
-  bindPhotoTop();
+  bindPhotoHead();
   const boxes = [...document.querySelectorAll("#sc input")];
   boxes.forEach((b) => (b.onchange = () => ($("#btn-self-ok").disabled = !boxes.every((x) => x.checked))));
   $("#btn-self-ok").onclick = () => {
     storePhoto({ verdict: "valide", summary: "Validé en auto-évaluation.", source: "self", passed: true });
+    sfx.success();
     closePhoto();
   };
   const r = $("#btn-retry");
@@ -1116,34 +1362,39 @@ function renderSelfCheck(errorMsg) {
   $("#btn-self-later").onclick = closePhoto;
 }
 
-/* ---------- Réglages ---------- */
+/* ============================================================
+   Réglages
+   ============================================================ */
 
 function openSettings() {
-  const code = btoa(unescape(encodeURIComponent(JSON.stringify({ ...state, photos: Object.fromEntries(Object.entries(state.photos).map(([k, v]) => [k, { ...v, thumb: null }])) }))));
+  const code = () => btoa(unescape(encodeURIComponent(JSON.stringify({ ...state, photos: Object.fromEntries(Object.entries(state.photos).map(([k, v]) => [k, { ...v, thumb: null }])) }))));
   openOverlay(`
     <div class="runner-top"><h2 style="margin:0">Réglages</h2><button class="icon-btn" id="x">✕</button></div>
-    <div class="setting"><span>Bips du minuteur</span><input type="checkbox" id="s-sound" ${state.settings.sound ? "checked" : ""}></div>
-    <div class="setting"><span>Annonces vocales</span><input type="checkbox" id="s-voice" ${state.settings.voice ? "checked" : ""}></div>
-    <h3 style="margin-top:20px">Sauvegarde</h3>
-    <p class="small muted">Ta progression est enregistrée sur ce téléphone. Pour la transférer, copie ce code et colle-le sur l'autre appareil.</p>
-    <textarea id="s-code" readonly>${code}</textarea>
-    <button class="btn secondary" id="s-copy">Copier le code</button>
-    <textarea id="s-import" placeholder="Coller un code de sauvegarde ici" style="margin-top:14px"></textarea>
-    <button class="btn secondary" id="s-restore">Restaurer</button>
-    <h3 style="margin-top:20px">Remise à zéro</h3>
+    <div class="setting"><span>Sons</span><input type="checkbox" id="s-sound" ${state.settings.sound ? "checked" : ""}></div>
+    <div class="setting"><span>Voix${frVoice ? ` <span class="tiny muted">(${esc(frVoice.name)})</span>` : ""}</span><input type="checkbox" id="s-voice" ${state.settings.voice ? "checked" : ""}></div>
+    <div class="setting"><span>Mode vacances <span class="tiny muted">(série en pause)</span></span><input type="checkbox" id="s-vac" ${onVacation() ? "checked" : ""}></div>
+    <div class="kicker" style="margin-top:1.5dvh">Sauvegarde</div>
+    <p class="small muted" style="margin:0 0 .6dvh">Ta progression reste sur ce téléphone. Pour changer d'appareil, copie le code et colle-le sur l'autre.</p>
+    <div class="row"><button class="btn secondary" id="s-copy">Copier le code</button><button class="btn secondary" id="s-show">Restaurer</button></div>
+    <div id="s-rest" hidden style="margin-top:.8dvh"><textarea id="s-import" placeholder="Colle ici un code de sauvegarde"></textarea>
+      <button class="btn" id="s-restore" style="margin-top:.6dvh">Restaurer ce code</button></div>`,
+    `<button class="btn ghost" id="s-test">Tester les sons et la voix</button>
     <button class="btn ghost" id="s-reset" style="color:var(--warn)">Tout effacer et recommencer</button>
-    <p class="small muted" style="margin-top:20px;text-align:center">Calldam · du L-sit à la full planche</p>`);
+    <p class="tiny muted center" style="margin:.6dvh 0 0">Calldam · du L-sit à la full planche</p>`);
   $("#x").onclick = closeOverlay;
   $("#s-sound").onchange = (e) => { state.settings.sound = e.target.checked; save(); };
   $("#s-voice").onchange = (e) => { state.settings.voice = e.target.checked; save(); };
+  $("#s-vac").onchange = (e) => { setVacation(e.target.checked); };
+  $("#s-test").onclick = () => { sfx.unlock(); sfx.sessionEnd(); say(pick(LINES.end)); };
   $("#s-copy").onclick = async () => {
-    try { await navigator.clipboard.writeText(code); toast("Code copié"); }
-    catch { $("#s-code").select(); toast("Sélectionne et copie le code"); }
+    try { await navigator.clipboard.writeText(code()); toast("Code copié"); }
+    catch { toast("Copie impossible sur ce navigateur"); }
   };
+  $("#s-show").onclick = () => { $("#s-rest").hidden = false; };
   $("#s-restore").onclick = () => {
     try {
       const data = JSON.parse(decodeURIComponent(escape(atob($("#s-import").value.trim()))));
-      if (!data || typeof data.log !== "object") throw 0;
+      if (!data || !data.pos) throw 0;
       state = Object.assign(defaultState(), data);
       save();
       toast("Progression restaurée");
@@ -1159,8 +1410,14 @@ function openSettings() {
   };
 }
 
-/* ---------- Démarrage ---------- */
+/* ============================================================
+   Démarrage
+   ============================================================ */
 
+makeStars();
+updateFlex();
+window.addEventListener("resize", updateFlex);
+if (navigator.devicePosture && navigator.devicePosture.addEventListener) navigator.devicePosture.addEventListener("change", updateFlex);
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") {
     if (RUN) keepAwake(true);

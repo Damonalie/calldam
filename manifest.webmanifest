@@ -3,8 +3,8 @@
   "short_name": "Calldam",
   "start_url": "./",
   "display": "standalone",
-  "background_color": "#f6f5f1",
-  "theme_color": "#2f6b4f",
+  "background_color": "#f7f5fc",
+  "theme_color": "#6a4bc4",
   "lang": "fr",
   "icons": [
     { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" },
