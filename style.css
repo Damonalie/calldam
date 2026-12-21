@@ -475,3 +475,29 @@ a.btn { text-decoration: none; }
 .block-list li.more { justify-content: center; color: var(--muted); font-size: .88rem; border-bottom: 0; }
 .today-more .btn.ghost { white-space: nowrap; }
 .sandbox-flag { top: calc(4px + var(--safe-t)); bottom: auto !important; left: 50%; right: auto !important; transform: translateX(-50%); }
+
+/* Audit Z Flip : écrans hauts mieux remplis */
+.stage-fig { flex: 0 0 40%; height: clamp(70px, 15dvh, 170px); color: var(--text); }
+.stage-prog { margin: 1dvh 0 .4dvh; }
+.stage-prog .progress-bar { height: 8px; margin: 0 0 .4dvh; }
+.recs.ghost .rec { background: transparent; border: 1px dashed var(--line); opacity: .75; }
+.recs.ghost b { color: var(--muted); }
+.calendar span { height: 2.8dvh; }
+.set-cards { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: space-evenly; gap: 1.4dvh; }
+.set-card { padding: 1.2dvh 16px; }
+.set-card .setting:last-of-type { border-bottom: 0; }
+.set-card .btn.ghost { padding: 1dvh 0 .2dvh; width: auto; color: var(--accent); }
+.preview-lists { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.preview-lists .block-list { flex: 1; justify-content: space-evenly; }
+.gallery { grid-template-columns: repeat(3, 1fr); }
+.bcell .medal { max-height: 9dvh; }
+.bcell .bn { font-size: .8rem; }
+.gal-grid:has(.gal-empty) { align-content: center; }
+.gal-empty .ic { font-size: 5rem; }
+.gal-empty p { font-size: 1.05rem; max-width: 22em; margin: 1dvh auto 0; line-height: 1.5; }
+@media (min-height: 780px) {
+  .runner-fig { max-height: 42dvh; }
+  .timer { font-size: min(20dvh, 10rem); }
+  .cues { font-size: 1.08rem; }
+  .cues li { margin-bottom: .8dvh; }
+}

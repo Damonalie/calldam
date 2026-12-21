@@ -873,8 +873,12 @@ function programView() {
       <div class="kicker">Palier ${i + 1} · phase ${s.phase}</div>
       <h1>${esc(s.title)}</h1>
       <p class="small muted" style="margin:0">${esc(stageStatus(i))}</p>
+      ${i === state.pos.stage && !finished() ? (() => {
+        const done = sessionsInStage(i).length, plan = s.plannedWeeks * 6;
+        return `<div class="stage-prog"><div class="progress-bar"><span style="width:${Math.min(100, Math.round((done / plan) * 100))}%"></span></div><span class="tiny muted">${done} séance${done > 1 ? "s" : ""} sur ~${plan} prévues</span></div>`;
+      })() : ""}
       <div class="row" style="align-items:center;margin:.8dvh 0">
-        <div style="flex:0 0 38%;height:10dvh;color:var(--text)">${figureSVG(EXERCISES[s.tests[s.tests.length - 1].ex].pose)}</div>
+        <div class="stage-fig">${figureSVG(EXERCISES[s.tests[s.tests.length - 1].ex].pose)}</div>
         <div><p class="small" style="margin:0 0 .4dvh">${esc(s.goal)}</p><p class="small muted" style="margin:0">Test : ${crit}${s.photo ? " · photo" : ""}</p></div>
       </div>
       ${state.teasers.includes(s.id) ? (state.msgs[s.id]
@@ -915,8 +919,8 @@ function previewStage(i) {
   openOverlay(`
     <div class="runner-top"><span class="kicker">Palier ${i + 1} · séances types</span><button class="icon-btn" id="x">${icon("close")}</button></div>
     <h2>${esc(s.title)}</h2>
-    <div class="kicker">Séance planche</div>${blockList(adaptBlocks(w.A))}
-    <div class="kicker">Séance barre</div>${blockList(adaptBlocks(w.B))}`,
+    <div class="preview-lists"><div class="kicker">Séance ${esc(s.title)}</div>${blockList(w.A)}
+    <div class="kicker">Séance barre</div>${blockList(w.B)}</div>`,
     p ? `<button class="btn secondary" id="btn-photo">Revoir le test photo</button>` : "");
   $("#x").onclick = closeOverlay;
   const b = $("#btn-photo");
@@ -955,7 +959,8 @@ function progressView() {
     </div>
     <div class="card grow">
       <div class="kicker">Records</div>
-      ${recs ? `<div class="recs">${recs}</div>` : `<p class="muted small">Tes meilleures tenues apparaîtront ici.</p>`}
+      ${recs ? `<div class="recs">${recs}</div>` : `<div class="recs ghost">${["lsit", "lean", "tuck", "adv", "straddle", "full"].map((k) => `<div class="rec"><div class="mini">${figureSVG(EXERCISES[k].pose)}</div><div class="n">${esc(EXERCISES[k].name)}</div><b>–</b></div>`).join("")}</div>
+        <p class="tiny muted" style="margin:.8dvh 0 0">Tes meilleures tenues s'afficheront ici au fil des séances.</p>`}
       ${lastTest ? `<div class="kicker" style="margin-top:1.2dvh">Dernier test · ${fmtDate(lastTest.date)}</div>
         <p class="small" style="margin:0">${esc(STAGES[lastTest.stage].title)} : ${Object.entries(lastTest.results).map(([k, v]) => `${esc(EXERCISES[k].name)} ${v} s`).join(", ")} ${lastTest.passed ? icon("check","inl") : "· à retenter"}</p>` : ""}
       ${photos ? `<div class="kicker" style="margin-top:1.2dvh">Tests photo</div><div class="thumbs">${photos}</div>` : ""}
@@ -1530,16 +1535,20 @@ function openSettings() {
   const code = () => btoa(unescape(encodeURIComponent(JSON.stringify({ ...state, photos: Object.fromEntries(Object.entries(state.photos).map(([k, v]) => [k, { ...v, thumb: null }])) }))));
   openOverlay(`
     <div class="runner-top"><h2 style="margin:0">Réglages</h2><button class="icon-btn" id="x">${icon("close")}</button></div>
-    <div class="setting"><span>Sons</span><input type="checkbox" id="s-sound" ${state.settings.sound ? "checked" : ""}></div>
-    <div class="setting"><span>Voix${frVoice ? ` <span class="tiny muted">(${esc(frVoice.name)})</span>` : ""}</span><input type="checkbox" id="s-voice" ${state.settings.voice ? "checked" : ""}></div>
-    <div class="setting"><span>Mode vacances <span class="tiny muted">(série en pause)</span></span><input type="checkbox" id="s-vac" ${onVacation() ? "checked" : ""}></div>
-    <div class="kicker" style="margin-top:3dvh">Sauvegarde</div>
-    <p class="small muted" style="margin:.4dvh 0 1.8dvh;line-height:1.55">Ta progression reste sur ce téléphone. Pour changer d'appareil, copie le code et colle-le sur l'autre.</p>
-    <div class="row"><button class="btn secondary" id="s-copy">Copier le code</button><button class="btn secondary" id="s-show">Restaurer</button></div>
-    <div id="s-rest" hidden style="margin-top:.8dvh"><textarea id="s-import" placeholder="Colle ici un code de sauvegarde"></textarea>
-      <button class="btn" id="s-restore" style="margin-top:.6dvh">Restaurer ce code</button></div>`,
-    `<button class="btn ghost" id="s-test">Tester les sons et la voix</button>
-    <button class="btn ghost" id="s-reset" style="color:var(--warn)">Tout effacer et recommencer</button>
+    <div class="set-cards">
+    <div class="card set-card"><div class="kicker">Sons et voix</div>
+      <div class="setting"><span>Sons</span><input type="checkbox" id="s-sound" ${state.settings.sound ? "checked" : ""}></div>
+      <div class="setting"><span>Voix${frVoice ? ` <span class="tiny muted">(${esc(frVoice.name)})</span>` : ""}</span><input type="checkbox" id="s-voice" ${state.settings.voice ? "checked" : ""}></div>
+      <button class="btn ghost" id="s-test">Tester les sons et la voix</button></div>
+    <div class="card set-card"><div class="kicker">Pause</div>
+      <div class="setting"><span>Mode vacances <span class="tiny muted">(série en pause)</span></span><input type="checkbox" id="s-vac" ${onVacation() ? "checked" : ""}></div></div>
+    <div class="card set-card"><div class="kicker">Sauvegarde</div>
+      <p class="small muted" style="margin:.4dvh 0 1.4dvh;line-height:1.55">Ta progression reste sur ce téléphone. Pour changer d'appareil, copie le code et colle-le sur l'autre.</p>
+      <div class="row"><button class="btn secondary" id="s-copy">Copier le code</button><button class="btn secondary" id="s-show">Restaurer</button></div>
+      <div id="s-rest" hidden style="margin-top:.8dvh"><textarea id="s-import" placeholder="Colle ici un code de sauvegarde"></textarea>
+        <button class="btn" id="s-restore" style="margin-top:.6dvh">Restaurer ce code</button></div></div>
+    </div>`,
+    `<button class="btn ghost" id="s-reset" style="color:var(--warn)">Tout effacer et recommencer</button>
     <p class="tiny muted center" style="margin:.6dvh 0 0">calli-dami · du L-sit à la full planche</p>`);
   $("#x").onclick = closeOverlay;
   $("#s-sound").onchange = (e) => { state.settings.sound = e.target.checked; save(); };
