@@ -29,6 +29,7 @@ function giftShow() {
   GIFT.hidden = false;
   if (!GIFT.dataset.snow) makeSnow();
   noelSetup();
+  lockSetup();
   giftDraw();
 }
 
@@ -102,6 +103,36 @@ function noelPlay(on) {
   if (NOEL.btn) { NOEL.btn.innerHTML = icon(on ? "music" : "mute"); NOEL.btn.setAttribute("aria-label", on ? "Couper la musique" : "Mettre la musique"); }
   if (NOEL.on) { sfx.unlock(); NOEL.bar = 0; noelTick(); }
 }
+/* ---------- Cadenas discret vers l'espace coach (avant ouverture) ---------- */
+function lockSetup() {
+  if (SANDBOX || document.querySelector(".gift-lock")) return;
+  const b = document.createElement("button");
+  b.className = "gift-lock"; b.setAttribute("aria-label", "Espace coach"); b.innerHTML = icon("lock");
+  const box = document.createElement("div");
+  box.className = "gift-lock-box"; box.hidden = true;
+  box.innerHTML = `<input type="password" placeholder="Code coach" autocomplete="off"><button class="btn">Entrer</button>`;
+  document.body.append(b, box);
+  const inp = box.querySelector("input"), go = box.querySelector("button");
+  b.onclick = (e) => {
+    e.stopPropagation();
+    if (localStorage.getItem("calldam.coach")) { location.href = "coach.html"; return; }
+    box.hidden = !box.hidden; if (!box.hidden) inp.focus();
+  };
+  box.addEventListener("pointerdown", (e) => e.stopPropagation());
+  const submit = async () => {
+    const code = inp.value.trim(); if (!code) return;
+    go.disabled = true;
+    try {
+      const r = await coachCall({ action: "admin_get", code });
+      if (r.error) throw new Error(r.error);
+      localStorage.setItem("calldam.coach", code);
+      location.href = "coach.html";
+    } catch { toast("Code incorrect"); go.disabled = false; }
+  };
+  go.onclick = submit;
+  inp.onkeydown = (e) => { if (e.key === "Enter") submit(); };
+}
+
 function noelSetup() {
   if (NOEL.btn) return;
   NOEL.btn = document.createElement("button");
@@ -180,6 +211,7 @@ function drawCountdown() {
   document.body.classList.add("gifting");
   GIFT.hidden = false;
   if (!GIFT.dataset.snow) makeSnow();
+  lockSetup();
   const forced = new URLSearchParams(location.search).get("try") === "countdown";
   const target = forced ? Date.now() + ((26 * 60 + 13) * 60 + 7) * 1000 : new Date(CONFIG.unlockAt).getTime();
   const now = Date.now();

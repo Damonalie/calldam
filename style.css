@@ -463,6 +463,11 @@ body:not(.gifting) .snow { display: none; }
 .sens-sum { color: var(--accent); display: flex; justify-content: center; align-items: center; gap: 6px; }
 .noel-btn { position: fixed; z-index: 36; top: calc(10px + var(--safe-t)); left: 12px; width: 42px; height: 42px; border-radius: 50%; border: 1px solid rgba(255,255,255,.18); background: rgba(36, 28, 64, .6); color: #f1ecff; font-size: 1.25rem; display: flex; align-items: center; justify-content: center; padding: 0; backdrop-filter: blur(6px); }
 body:not(.gifting) .noel-btn { display: none; }
+.gift-lock { position: fixed; z-index: 36; bottom: calc(8px + var(--safe-b, 0px)); right: 10px; width: 34px; height: 34px; border: 0; padding: 0; background: none; color: #f1ecff; opacity: .3; font-size: .95rem; display: flex; align-items: center; justify-content: center; }
+.gift-lock-box { position: fixed; z-index: 37; bottom: calc(48px + var(--safe-b, 0px)); right: 10px; left: 10px; max-width: 340px; margin-left: auto; display: flex; gap: 8px; padding: 8px; border-radius: 14px; background: rgba(36, 28, 64, .92); backdrop-filter: blur(6px); }
+.gift-lock-box[hidden], body:not(.gifting) .gift-lock, body:not(.gifting) .gift-lock-box { display: none; }
+.gift-lock-box input { flex: 1; min-width: 0; font: inherit; color: #f1ecff; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.18); border-radius: 10px; padding: 0 10px; }
+.gift-lock-box .btn { width: auto; margin: 0; padding: 1dvh 14px; }
 
 /* Galerie */
 .gal-grid { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; align-content: start; padding-bottom: 6px; }
