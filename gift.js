@@ -22,6 +22,7 @@ function giftStep(step) {
 function giftShow() {
   const q = new URLSearchParams(location.search);
   if (q.has("skipgift")) { giftFinish(true); return; }
+  if (countdownActive(q)) { drawCountdown(); return; }
   if (GIFT_STEPS.includes(q.get("gift"))) gst().step = q.get("gift");
   if (!GIFT_STEPS.includes(gst().step)) gst().step = "ribbons";
   document.body.classList.add("gifting");
@@ -164,6 +165,50 @@ function makeSnow() {
   layer.innerHTML = h;
   document.body.appendChild(layer);
   giftSnowLayer = layer;
+}
+
+
+/* ---------- Compte à rebours jusqu'au 25 décembre ---------- */
+let cdTimer = 0;
+function countdownActive(q) {
+  if (q.get("try") === "countdown") return true;
+  if (SANDBOX || q.has("gift")) return false;
+  return CONFIG.unlockAt && Date.now() < new Date(CONFIG.unlockAt).getTime();
+}
+function drawCountdown() {
+  giftClean();
+  document.body.classList.add("gifting");
+  GIFT.hidden = false;
+  if (!GIFT.dataset.snow) makeSnow();
+  const forced = new URLSearchParams(location.search).get("try") === "countdown";
+  const target = forced ? Date.now() + ((26 * 60 + 13) * 60 + 7) * 1000 : new Date(CONFIG.unlockAt).getTime();
+  const now = Date.now();
+  const hints = (CONFIG.hints || []).filter((h) => forced || now >= new Date(h.from).getTime());
+  const next = (CONFIG.hints || []).find((h) => !forced && now < new Date(h.from).getTime());
+  const fmtNext = next ? new Date(next.from).toLocaleString("fr-FR", { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Paris" }).replace(" à 00:00", "") : "";
+  giftFrame(`Pour ${esc(CONFIG.name)}`, "Patience… ce cadeau s'ouvre le 25 décembre à minuit.",
+    `<div class="cd-wrap"><div class="box-holder cd-box">${boxSVG()}</div>
+      <div class="cd-clock" id="cd">${["jours", "heures", "min", "s"].map((u) => `<div><b>--</b><span>${u}</span></div>`).join("")}</div></div>`,
+    `<div class="cd-hints">${hints.length ? hints.map((h, i) => `<p class="cd-hint"><span>Indice ${i + 1}</span>${esc(h.text)}</p>`).join("") : ""}
+      ${next ? `<p class="cd-next">${hints.length ? "Prochain indice" : "Premier indice"} : ${esc(fmtNext)}</p>` : ""}</div>`);
+  const box = $(".cd-box", GIFT);
+  box.onclick = () => { sfx.unlock(); box.classList.remove("shake"); void box.offsetWidth; box.classList.add("shake"); gsfx.thud(); buzz(30); };
+  const tick = () => {
+    const left = Math.max(0, target - Date.now());
+    if (left <= 0 && !forced) { clearInterval(cdTimer); bell(84, 0, 1, 0.2); setTimeout(() => { GIFT.innerHTML = ""; giftShow(); }, 400); return; }
+    const s = Math.floor(left / 1000);
+    const parts = [Math.floor(s / 86400), Math.floor((s % 86400) / 3600), Math.floor((s % 3600) / 60), s % 60];
+    const el = $("#cd", GIFT);
+    if (el) el.querySelectorAll("b").forEach((b, i) => (b.textContent = String(parts[i]).padStart(2, "0")));
+  };
+  clearInterval(cdTimer);
+  tick();
+  cdTimer = setInterval(tick, 1000);
+  giftCleanup.push(() => clearInterval(cdTimer));
+  if (!forced) {
+    const k = "calldam.cdseen." + today();
+    if (!localStorage.getItem(k)) { localStorage.setItem(k, "1"); logEvent("compte_a_rebours", { indices: hints.length }); }
+  }
 }
 
 /* ---------- La boîte en SVG (viewBox 300 x 340) ---------- */

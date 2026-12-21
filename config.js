@@ -10,4 +10,13 @@ const CONFIG = {
   giftMessage:
     "Joyeux Noël ! Les parallettes, c'est le matériel. Ici, c'est le programme : 5 minutes par jour, au réveil ou avant de dormir. D'abord le tuck planche, et un jour la full planche. Je compte sur toi.",
   giftFrom: "Thibaut",
+
+  // Avant cette date, la page n'affiche qu'un compte à rebours (le mode essai l'ignore).
+  unlockAt: "2026-12-25T00:00:00+01:00",
+  // Indices mystère : chacun s'affiche à partir de sa date.
+  hints: [
+    { from: "2026-12-23T00:00:00+01:00", text: "Il te faudra de la force dans les poignets…" },
+    { from: "2026-12-24T00:00:00+01:00", text: "Bientôt, ton corps va apprendre à flotter au-dessus du sol." },
+    { from: "2026-12-24T18:00:00+01:00", text: "À minuit, tout s'ouvre. Garde un peu d'énergie pour 5 pompes." },
+  ],
 };

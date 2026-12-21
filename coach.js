@@ -20,7 +20,7 @@ async function call(body) {
 const SLOTS = [{ id: "start", title: "Noël (ouverture du cadeau)" }, ...STAGES.map((s, i) => ({ id: s.id, title: `Palier ${i + 1} validé · ${s.title}` }))];
 const KINDS = {
   seance: "Séance", test: "Test", express: "Séance express", repos: "Repos actif", badge: "Badge", photo: "Photo",
-  vacances_on: "Mode vacances activé", vacances_off: "Fin des vacances", cadeau: "Cadeau", materiel: "Matériel", message_lu: "Message lu", record: "Record",
+  vacances_on: "Mode vacances activé", vacances_off: "Fin des vacances", cadeau: "Cadeau", compte_a_rebours: "A regardé le compte à rebours", materiel: "Matériel", message_lu: "Message lu", record: "Record",
 };
 const fmt = (d) => new Date(d).toLocaleString("fr-FR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 function describe(e) {
@@ -78,7 +78,7 @@ async function load() {
 }
 
 const TRIES = [
-  ["gift", "Cadeau complet", "rubans, papier, pompes, ouverture"], ["paper", "Papier à déchirer", ""], ["pushups", "5 pompes", "caméra ou nez"],
+  ["countdown", "Compte à rebours", "avant le 25 à minuit"], ["gift", "Cadeau complet", "rubans, papier, pompes, ouverture"], ["paper", "Papier à déchirer", ""], ["pushups", "5 pompes", "caméra ou nez"],
   ["open", "Ouverture de la boîte", ""], ["equip", "Photo du matériel", "vérifiée par Claude"], ["noel", "Joyeux Noël", "message et principe"],
   ["session", "Séance guidée", "chrono, voix, sons"], ["reps", "Répétitions comptées", "caméra ou nez"], ["express", "Séance express", "2 minutes"], ["test", "Test de palier", "chrono, certifié si caméra"],
   ["tilt", "Capteur dos", "accéléromètre"], ["cam", "Caméra posture", "corrections à la voix"], ["photo", "Analyse photo", "Claude juge la posture"],

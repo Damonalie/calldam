@@ -24,6 +24,7 @@
   };
 
   const TRIES = {
+    countdown: () => gift("ribbons"),
     gift: () => gift("ribbons"),
     paper: () => gift("paper"),
     pushups: () => { gift("box"); setTimeout(() => showResist(), 50); },
