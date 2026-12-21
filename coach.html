@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex" />
+  <title>Calldam · Coach</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml" />
+  <style>
+    :root { --bg: #f7f5fc; --card: #fff; --text: #1f1b2e; --muted: #6e6886; --line: #e4def2; --accent: #6a4bc4; --soft: #eee8fb; --warn: #b8642a; color-scheme: light dark; }
+    @media (prefers-color-scheme: dark) { :root { --bg: #12101b; --card: #1e1a2c; --text: #eeeaf8; --muted: #a39cbc; --line: #2f2a43; --accent: #b49cff; --soft: #2a2343; --warn: #f0a868; } }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    main { max-width: 720px; margin: 0 auto; padding: 20px 16px 60px; }
+    h1 { font-size: 1.6rem; margin: 0 0 4px; } h2 { font-size: 1.15rem; margin: 0 0 10px; }
+    .muted { color: var(--muted); } .small { font-size: .88rem; }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 16px; margin: 14px 0; }
+    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; }
+    .stat { background: var(--soft); border-radius: 12px; padding: 10px; text-align: center; }
+    .stat b { display: block; font-size: 1.4rem; color: var(--accent); }
+    .stat span { font-size: .8rem; color: var(--muted); }
+    input, textarea { width: 100%; font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 10px; }
+    textarea { min-height: 90px; resize: vertical; }
+    button { font: inherit; border: 0; border-radius: 10px; padding: 10px 16px; background: var(--accent); color: #fff; font-weight: 600; cursor: pointer; }
+    button.ghost { background: none; color: var(--muted); border: 1px solid var(--line); }
+    .msg { border-top: 1px solid var(--line); padding: 12px 0; }
+    .msg:first-of-type { border-top: 0; }
+    .msg label { font-weight: 600; display: block; margin-bottom: 6px; }
+    .row { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+    .saved { color: var(--accent); font-size: .88rem; }
+    .ev { display: flex; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--line); font-size: .92rem; }
+    .ev time { color: var(--muted); flex: none; width: 92px; font-variant-numeric: tabular-nums; }
+    .err { color: var(--warn); }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Calldam · Coach</h1>
+  <p class="muted" style="margin:0">Suivi de Damien et messages cachés.</p>
+
+  <section class="card" id="login">
+    <h2>Code d'accès</h2>
+    <p class="small muted">Le code que tu as mis dans le secret COACH_CODE de Supabase.</p>
+    <input type="password" id="code" autocomplete="current-password" />
+    <div class="row"><button id="go">Entrer</button><span class="err" id="login-err"></span></div>
+  </section>
+
+  <div id="app" hidden>
+    <section class="card">
+      <h2>Où en est Damien</h2>
+      <div class="stats" id="stats"></div>
+      <p class="small muted" id="last" style="margin:10px 0 0"></p>
+    </section>
+
+    <section class="card">
+      <h2>Messages cachés</h2>
+      <p class="small muted">« Noël » s'affiche à l'ouverture du cadeau. Les autres se débloquent quand Damien valide le palier. Un message vide n'existe pas pour lui.</p>
+      <div id="msgs"></div>
+    </section>
+
+    <section class="card">
+      <h2>Journal</h2>
+      <div id="events"></div>
+      <div class="row"><button class="ghost" id="clear">Vider le journal</button><button class="ghost" id="logout">Se déconnecter</button></div>
+    </section>
+  </div>
+</main>
+<script src="config.js"></script>
+<script src="program.js"></script>
+<script src="coach.js"></script>
+</body>
+</html>

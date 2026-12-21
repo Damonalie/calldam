@@ -5,7 +5,7 @@ import Anthropic from "npm:@anthropic-ai/sdk";
 import { jsonSchemaOutputFormat } from "npm:@anthropic-ai/sdk/helpers/json-schema";
 import { createClient } from "npm:@supabase/supabase-js@2";
 
-const DAILY_LIMIT = 15; // analyses max par jour, tous appareils confondus
+const DAILY_LIMIT = 25; // analyses max par jour, tous appareils confondus
 const MAX_IMAGE_B64 = 4_000_000; // ~3 Mo
 
 const CORS = {
@@ -50,7 +50,7 @@ Deno.serve(async (req) => {
   let body: { milestone?: string; exercise?: string; criteria?: string[]; image?: string };
   try { body = await req.json(); } catch { return json({ error: "Requête invalide" }, 400); }
 
-  const { milestone = "", exercise = "", criteria = [], image = "" } = body;
+  const { milestone = "", exercise = "", criteria = [], image = "", kind = "posture" } = body as typeof body & { kind?: string };
   if (!image || image.length > MAX_IMAGE_B64 || !/^[A-Za-z0-9+/=]+$/.test(image.slice(0, 200))) {
     return json({ error: "Image manquante ou trop lourde" }, 400);
   }
@@ -61,7 +61,17 @@ Deno.serve(async (req) => {
   const { count } = await db.from("posture_checks").select("id", { count: "exact", head: true }).gte("created_at", since);
   if ((count ?? 0) >= DAILY_LIMIT) return json({ error: "Limite d'analyses atteinte pour aujourd'hui" }, 429);
 
-  const prompt = `Tu es un coach de callisthénie bienveillant mais exigeant. Tu reçois la photo d'un sportif (bon niveau général : crossfit, musculation) qui suit un programme sur parallettes.
+  const equipmentPrompt = `Tu vérifies une photo prise par un sportif pour prouver qu'il possède son matériel d'entraînement.
+Matériel attendu : ${String(exercise).slice(0, 80)}
+Critères :
+${criteria.map((c, i) => `${i + 1}. ${String(c).slice(0, 160)}`).join("\n")}
+
+- verdict : "valide" si le matériel attendu est clairement visible (peu importe la marque, la couleur ou le modèle ; une barre de traction peut être fixée à une porte, un mur ou un plafond), "illisible" si la photo est floue, trop sombre ou ne permet pas de juger, "a_corriger" si le matériel visible n'est pas celui attendu.
+- summary : une phrase en français, en tutoyant, avec une pointe d'humour bienveillant.
+- criteria : reprends chaque critère (label = le critère), ok vrai/faux, comment = ce que tu vois.
+- tips : un conseil si la photo n'est pas validée, sinon une liste vide.`;
+
+  const prompt = kind === "equipment" ? equipmentPrompt : `Tu es un coach de callisthénie bienveillant mais exigeant. Tu reçois la photo d'un sportif (bon niveau général : crossfit, musculation) qui suit un programme sur parallettes.
 
 Figure attendue : ${String(exercise).slice(0, 80)}
 Critères à vérifier :

@@ -1,0 +1,669 @@
+/* Calldam : déballage du cadeau au premier lancement.
+   Étapes : rubans → papier → boîte qui résiste (5 pompes) → ouverture → photos du matériel → Joyeux Noël. */
+"use strict";
+
+const GIFT = $("#gift");
+const GIFT_STEPS = ["ribbons", "paper", "box", "open", "equip", "intro"];
+let giftCleanup = [];
+let giftSnowLayer = null;
+const gst = () => (state.gift = state.gift || { step: "ribbons", equip: {} });
+
+function giftClean() {
+  giftCleanup.forEach((f) => { try { f(); } catch {} });
+  giftCleanup = [];
+}
+function giftStep(step) {
+  gst().step = step;
+  save();
+  logEvent("cadeau", { step });
+  giftDraw();
+}
+
+function giftShow() {
+  const q = new URLSearchParams(location.search);
+  if (q.has("skipgift")) { giftFinish(true); return; }
+  if (GIFT_STEPS.includes(q.get("gift"))) gst().step = q.get("gift");
+  if (!GIFT_STEPS.includes(gst().step)) gst().step = "ribbons";
+  document.body.classList.add("gifting");
+  GIFT.hidden = false;
+  if (!GIFT.dataset.snow) makeSnow();
+  giftDraw();
+}
+
+function giftFinish(silent = false) {
+  giftClean();
+  state.startedAt = new Date().toISOString();
+  gst().step = "done";
+  if (state.msgs.start) state.msgs.start.read = true;
+  save();
+  if (!silent) logEvent("cadeau", { step: "fini" });
+  document.body.classList.remove("gifting");
+  GIFT.hidden = true;
+  GIFT.innerHTML = "";
+  delete GIFT.dataset.snow;
+  if (giftSnowLayer) { giftSnowLayer.remove(); giftSnowLayer = null; }
+  tab = "today";
+  render();
+  syncMessages();
+}
+
+function giftDraw() {
+  giftClean();
+  const s = gst().step;
+  ({ ribbons: drawRibbons, paper: drawPaper, box: drawBox, open: drawOpen, equip: drawEquip, intro: drawIntro })[s]();
+}
+
+/* ---------- Sons : bruits filtrés pour rubans et papier ---------- */
+function noiseBurst(dur = 0.15, { f0 = 1500, f1 = 3500, q = 0.9, vol = 0.18, type = "bandpass" } = {}) {
+  if (!state.settings.sound) return;
+  try {
+    const c = ctx();
+    const n = Math.floor(c.sampleRate * dur);
+    const buf = c.createBuffer(1, n, c.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (0.6 + 0.4 * Math.random());
+    const src = c.createBufferSource();
+    src.buffer = buf;
+    const f = c.createBiquadFilter();
+    f.type = type;
+    f.Q.value = q;
+    const t = c.currentTime;
+    f.frequency.setValueAtTime(f0, t);
+    f.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    const g = c.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.connect(f).connect(g).connect(c.destination);
+    src.start(t);
+    src.stop(t + dur + 0.02);
+  } catch {}
+}
+const gsfx = {
+  whoosh() { noiseBurst(0.35, { f0: 600, f1: 4200, q: 0.7, vol: 0.2 }); },
+  rip() { noiseBurst(0.08 + Math.random() * 0.08, { f0: 2200 + Math.random() * 1500, f1: 1200, q: 1.4, vol: 0.16 }); },
+  thud() { noiseBurst(0.22, { f0: 260, f1: 90, q: 1, vol: 0.5, type: "lowpass" }); bell(43, 0, 0.25, 0.12); },
+};
+
+/* ---------- Décor ---------- */
+function makeSnow() {
+  GIFT.dataset.snow = "1";
+  const layer = document.createElement("div");
+  layer.className = "snow";
+  let h = "";
+  for (let i = 0; i < 26; i++) {
+    const x = (Math.random() * 100).toFixed(1), d = (7 + Math.random() * 9).toFixed(1), del = (-Math.random() * 16).toFixed(1), s = (2 + Math.random() * 3).toFixed(1);
+    h += `<i style="left:${x}%;width:${s}px;height:${s}px;animation-duration:${d}s;animation-delay:${del}s"></i>`;
+  }
+  layer.innerHTML = h;
+  document.body.appendChild(layer);
+  giftSnowLayer = layer;
+}
+
+/* ---------- La boîte en SVG (viewBox 300 x 340) ---------- */
+const PAPER_DEFS = `
+  <pattern id="gpaper" width="44" height="44" patternUnits="userSpaceOnUse" patternTransform="rotate(12)">
+    <rect width="44" height="44" fill="#5a3db3"/>
+    <rect width="44" height="10" y="17" fill="#6447c0"/>
+    <path d="M11 4 Q11.6 10.4 18 11 Q11.6 11.6 11 18 Q10.4 11.6 4 11 Q10.4 10.4 11 4Z" fill="#e8c46a"/>
+    <path d="M33 28 Q33.4 32.6 38 33 Q33.4 33.4 33 38 Q32.6 33.4 28 33 Q32.6 32.6 33 28Z" fill="#f3e2b0" opacity=".85"/>
+    <circle cx="33" cy="9" r="1.2" fill="#f3e2b0" opacity=".7"/><circle cx="9" cy="33" r="1" fill="#f3e2b0" opacity=".6"/>
+  </pattern>
+  <linearGradient id="gshade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".16"/><stop offset="1" stop-color="#000" stop-opacity=".22"/></linearGradient>
+  <linearGradient id="ggold" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f7dc8c"/><stop offset=".5" stop-color="#e2b65a"/><stop offset="1" stop-color="#b9873a"/></linearGradient>
+  <linearGradient id="gkraft" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#eadbc0"/><stop offset="1" stop-color="#cdb48c"/></linearGradient>
+  <linearGradient id="gkraftlid" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f3e7d1"/><stop offset="1" stop-color="#dcc6a1"/></linearGradient>
+  <radialGradient id="gglow" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#ffe9a8" stop-opacity=".9"/><stop offset="1" stop-color="#ffe9a8" stop-opacity="0"/></radialGradient>`;
+
+const BOW = `<g id="g-bow" class="drag">
+  <path d="M150 76 C118 26 70 38 92 70 C104 86 132 82 150 76Z" fill="url(#ggold)"/>
+  <path d="M150 76 C182 26 230 38 208 70 C196 86 168 82 150 76Z" fill="url(#ggold)"/>
+  <path d="M150 76 C128 50 104 50 108 66" fill="none" stroke="#a8772f" stroke-width="2" opacity=".6"/>
+  <path d="M150 76 C172 50 196 50 192 66" fill="none" stroke="#a8772f" stroke-width="2" opacity=".6"/>
+  <path d="M146 80 L120 124 L132 120 L136 134 L154 82Z" fill="url(#ggold)"/>
+  <path d="M154 80 L180 124 L168 120 L164 134 L146 82Z" fill="url(#ggold)"/>
+  <ellipse cx="150" cy="77" rx="14" ry="11" fill="#d9a94e"/><ellipse cx="146" cy="73" rx="5" ry="3" fill="#fff" opacity=".35"/>
+  <rect x="60" y="20" width="180" height="120" fill="transparent"/>
+</g>`;
+
+function boxSVG({ wrapped = true, bow = true, rh = true, rv = true, glow = false } = {}) {
+  const lidFill = wrapped ? "url(#gpaper)" : "url(#gkraftlid)";
+  const bodyFill = wrapped ? "url(#gpaper)" : "url(#gkraft)";
+  const label = wrapped ? "" : `
+    <g transform="rotate(-4 150 232)">
+      <rect x="92" y="196" width="116" height="72" rx="6" fill="#fffaf0" stroke="#c9b089"/>
+      <text x="150" y="222" text-anchor="middle" font-family="Georgia, serif" font-size="12" fill="#7a5a2c" letter-spacing="2">POUR</text>
+      <text x="150" y="246" text-anchor="middle" font-family="Georgia, serif" font-size="20" font-weight="700" fill="#5a3db3">${esc(CONFIG.name.toUpperCase())}</text>
+      <path d="M150 252 Q150.8 257.2 156 258 Q150.8 258.8 150 264 Q149.2 258.8 144 258 Q149.2 257.2 150 252Z" fill="#c99a3e"/>
+    </g>
+    <path d="M60 300 l8 -12 8 12 M68 288 v20" stroke="#a88a5c" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round" opacity=".7"/>
+    <path d="M224 300 l8 -12 8 12 M232 288 v20" stroke="#a88a5c" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round" opacity=".7"/>`;
+  return `<svg class="box-svg" viewBox="0 0 300 340" aria-hidden="true">
+    <defs>${PAPER_DEFS}</defs>
+    ${glow ? `<circle cx="150" cy="130" r="150" fill="url(#gglow)" class="box-glow"/>` : ""}
+    <ellipse cx="150" cy="330" rx="130" ry="9" fill="#000" opacity=".28"/>
+    <g id="g-body">
+      <rect x="30" y="124" width="240" height="200" rx="6" fill="${bodyFill}"/>
+      <rect x="30" y="124" width="240" height="200" rx="6" fill="url(#gshade)"/>
+      ${wrapped ? "" : `<rect x="30" y="124" width="240" height="10" fill="#000" opacity=".08"/>`}
+      ${label}
+    </g>
+    <g id="g-lid">
+      <rect x="16" y="74" width="268" height="54" rx="7" fill="${lidFill}"/>
+      <rect x="16" y="74" width="268" height="54" rx="7" fill="url(#gshade)"/>
+      ${wrapped ? "" : `<rect x="16" y="120" width="268" height="8" rx="3" fill="#000" opacity=".1"/><rect x="132" y="74" width="36" height="54" fill="#d8c29b" opacity=".7"/>`}
+    </g>
+    ${rv ? `<g id="g-rv" class="drag"><rect x="136" y="74" width="28" height="250" fill="url(#ggold)"/><rect x="140" y="74" width="3" height="250" fill="#fff" opacity=".25"/><rect x="120" y="70" width="60" height="258" fill="transparent"/></g>` : ""}
+    ${rh ? `<g id="g-rh" class="drag"><rect x="30" y="210" width="240" height="26" fill="url(#ggold)"/><rect x="30" y="213" width="240" height="3" fill="#fff" opacity=".25"/><rect x="24" y="200" width="252" height="46" fill="transparent"/></g>` : ""}
+    ${bow ? BOW : ""}
+  </svg>`;
+}
+
+function giftFrame(title, hint, stage, bottom = "") {
+  GIFT.innerHTML = `<div class="g-wrap">
+    <div class="g-top"><h1 class="g-title">${title}</h1>${hint ? `<p class="g-hint">${hint}</p>` : ""}</div>
+    <div class="g-stage">${stage}</div>
+    <div class="g-bottom">${bottom}</div></div>`;
+}
+
+/* ---------- 1. Les rubans ---------- */
+function drawRibbons() {
+  const order = ["bow", "rh", "rv"];
+  const removed = gst().ribbons || [];
+  const next = order.find((k) => !removed.includes(k));
+  if (!next) { giftStep("paper"); return; }
+  const hints = {
+    bow: "Attrape le nœud et tire-le hors de l'écran.",
+    rh: "Fais glisser le ruban sur le côté.",
+    rv: "Et le dernier : tire-le vers le bas.",
+  };
+  giftFrame(`Un cadeau pour ${esc(CONFIG.name)}`, hints[next],
+    `<div class="box-holder">${boxSVG({ bow: !removed.includes("bow"), rh: !removed.includes("rh"), rv: !removed.includes("rv") })}
+      <div class="hand hand-${next}">${HAND}</div></div>`,
+    `<div class="g-dots">${order.map((k) => `<span class="${removed.includes(k) ? "on" : ""}"></span>`).join("")}</div>`);
+  const svg = $(".box-svg", GIFT);
+  const el = $(`#g-${next}`, svg);
+  el.classList.add("active");
+  const axis = next === "rh" ? "x" : next === "rv" ? "y" : "xy";
+  let start = null, dx = 0, dy = 0;
+  const scale = () => svg.getBoundingClientRect().width / 300;
+  const down = (e) => {
+    e.preventDefault();
+    sfx.unlock();
+    start = { x: e.clientX, y: e.clientY };
+    el.setPointerCapture(e.pointerId);
+    el.style.transition = "none";
+    $(".hand", GIFT).style.opacity = 0;
+  };
+  const move = (e) => {
+    if (!start) return;
+    const k = scale();
+    dx = axis === "y" ? 0 : (e.clientX - start.x) / k;
+    dy = axis === "x" ? 0 : (e.clientY - start.y) / k;
+    if (axis === "y" && dy < 0) dy *= 0.25;
+    el.style.transform = `translate(${dx}px, ${dy}px) rotate(${axis === "xy" ? dx / 12 : 0}deg)`;
+  };
+  const up = () => {
+    if (!start) return;
+    start = null;
+    const dist = Math.hypot(dx, dy);
+    if (dist > 70) {
+      const k = 420 / Math.max(dist, 1);
+      el.style.transition = "transform .55s cubic-bezier(.3,.1,.6,1), opacity .55s";
+      el.style.transform = `translate(${dx * k}px, ${dy * k}px) rotate(${axis === "xy" ? (dx > 0 ? 50 : -50) : 0}deg)`;
+      el.style.opacity = 0;
+      gsfx.whoosh();
+      buzz(20);
+      gst().ribbons = [...removed, next];
+      save();
+      setTimeout(() => (gst().ribbons.length >= 3 ? (bell(84, 0, .6, .15), giftStep("paper")) : drawRibbons()), 520);
+    } else {
+      el.style.transition = "transform .35s cubic-bezier(.2,1.6,.4,1)";
+      el.style.transform = "";
+      dx = dy = 0;
+    }
+  };
+  el.addEventListener("pointerdown", down);
+  el.addEventListener("pointermove", move);
+  el.addEventListener("pointerup", up);
+  el.addEventListener("pointercancel", up);
+}
+const HAND = `<svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="18" cy="16" r="9" fill="#fff" opacity=".25" class="hand-ring"/>
+  <path d="M18 16v16l-4-4c-2-2-5 1-3 3l8 9h14c2 0 4-2 4-4v-11c0-2-3-3-4-1v-2c0-2-4-3-4 0v-1c0-2-4-2-4 0v-5c0-3-7-3-7 0z" fill="#fff" stroke="#3a2a6b" stroke-width="1.6" stroke-linejoin="round"/></svg>`;
+
+/* ---------- 2. Le papier à déchirer ---------- */
+function drawPaper() {
+  giftFrame("Déchire le papier !", "Frotte et arrache l'emballage avec le doigt.",
+    `<div class="box-holder">${boxSVG({ wrapped: false, bow: false, rh: false, rv: false })}<canvas class="paper-canvas"></canvas>
+      <div class="hand hand-tear">${HAND}</div></div>`,
+    `<div class="tear-bar"><span></span></div>`);
+  const holder = $(".box-holder", GIFT);
+  const cv = $(".paper-canvas", GIFT);
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const r = holder.getBoundingClientRect();
+  cv.width = Math.round(r.width * dpr);
+  cv.height = Math.round(r.height * dpr);
+  const c = cv.getContext("2d");
+  const k = cv.width / 300;
+  // Papier : même motif que la boîte emballée, dessiné à la main
+  const pc = document.createElement("canvas");
+  pc.width = pc.height = Math.round(44 * k);
+  const p = pc.getContext("2d");
+  p.scale(k, k);
+  p.fillStyle = "#5a3db3"; p.fillRect(0, 0, 44, 44);
+  p.fillStyle = "#6447c0"; p.fillRect(0, 17, 44, 10);
+  const star = (x, y, s, col) => { p.fillStyle = col; p.beginPath(); p.moveTo(x, y - s); p.quadraticCurveTo(x + s * .1, y - s * .1, x + s, y); p.quadraticCurveTo(x + s * .1, y + s * .1, x, y + s); p.quadraticCurveTo(x - s * .1, y + s * .1, x - s, y); p.quadraticCurveTo(x - s * .1, y - s * .1, x, y - s); p.fill(); };
+  star(11, 11, 7, "#e8c46a"); star(33, 33, 5, "#f3e2b0");
+  const pat = c.createPattern(pc, "repeat");
+  try { pat.setTransform(new DOMMatrix().rotate(12)); } catch {}
+  const shapes = [[16, 74, 268, 54], [30, 124, 240, 200]];
+  c.save();
+  c.scale(k, k);
+  c.beginPath();
+  shapes.forEach(([x, y, w, h]) => c.roundRect ? c.roundRect(x - 2, y - 2, w + 4, h + 4, 7) : c.rect(x - 2, y - 2, w + 4, h + 4));
+  c.restore();
+  c.fillStyle = pat;
+  c.fill();
+  const sh = c.createLinearGradient(0, 0, 0, cv.height);
+  sh.addColorStop(0, "rgba(255,255,255,.12)"); sh.addColorStop(1, "rgba(0,0,0,.2)");
+  c.fillStyle = sh;
+  c.fill();
+  // Plis du papier
+  c.strokeStyle = "rgba(255,255,255,.12)"; c.lineWidth = 1.5 * k;
+  for (let i = 0; i < 7; i++) { c.beginPath(); c.moveTo((40 + Math.random() * 220) * k, 130 * k); c.lineTo((40 + Math.random() * 220) * k, 320 * k); c.stroke(); }
+
+  const total = countOpaque();
+  function countOpaque() {
+    const d = c.getImageData(0, 0, cv.width, cv.height).data;
+    let n = 0;
+    for (let i = 3; i < d.length; i += 4 * 7) if (d[i] > 40) n++;
+    return n;
+  }
+  c.globalCompositeOperation = "destination-out";
+  c.fillStyle = "#000";
+  let last = null, lastRip = 0, lastScrap = 0, lastCheck = 0, done = false;
+  const pos = (e) => { const b = cv.getBoundingClientRect(); return { x: (e.clientX - b.left) * dpr, y: (e.clientY - b.top) * dpr, cx: e.clientX, cy: e.clientY }; };
+  const tear = (a, b) => {
+    const len = Math.hypot(b.x - a.x, b.y - a.y);
+    const w = (18 + Math.random() * 10) * k;
+    const nx = len ? -(b.y - a.y) / len : 0, ny = len ? (b.x - a.x) / len : 1;
+    const steps = Math.max(2, Math.ceil(len / (6 * k)));
+    const left = [], right = [];
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps, x = a.x + (b.x - a.x) * t, y = a.y + (b.y - a.y) * t;
+      left.push([x + nx * w * (0.6 + Math.random() * 0.6), y + ny * w * (0.6 + Math.random() * 0.6)]);
+      right.push([x - nx * w * (0.6 + Math.random() * 0.6), y - ny * w * (0.6 + Math.random() * 0.6)]);
+    }
+    c.beginPath();
+    c.moveTo(left[0][0], left[0][1]);
+    left.forEach(([x, y]) => c.lineTo(x, y));
+    right.reverse().forEach(([x, y]) => c.lineTo(x, y));
+    c.closePath();
+    c.fill();
+  };
+  const scrap = (cx, cy) => {
+    const s = document.createElement("i");
+    s.className = "scrap";
+    const pts = Array.from({ length: 4 + Math.floor(Math.random() * 3) }, () => `${Math.round(Math.random() * 100)}% ${Math.round(Math.random() * 100)}%`).join(",");
+    s.style.cssText = `left:${cx}px;top:${cy}px;width:${18 + Math.random() * 22}px;height:${14 + Math.random() * 20}px;clip-path:polygon(${pts});--dx:${(Math.random() - .5) * 160}px;--rot:${(Math.random() - .5) * 540}deg`;
+    GIFT.appendChild(s);
+    setTimeout(() => s.remove(), 1300);
+  };
+  const check = () => {
+    const left = countOpaque() / total;
+    $(".tear-bar span", GIFT).style.width = `${Math.min(100, Math.round(((1 - left) / 0.55) * 100))}%`;
+    if (left < 0.45 && !done) {
+      done = true;
+      cv.style.transition = "opacity .6s";
+      cv.style.opacity = 0;
+      for (let i = 0; i < 10; i++) setTimeout(() => { const b = cv.getBoundingClientRect(); scrap(b.left + Math.random() * b.width, b.top + Math.random() * b.height); }, i * 40);
+      gsfx.whoosh();
+      sfx.go();
+      setTimeout(() => giftStep("box"), 700);
+    }
+  };
+  const down = (e) => { e.preventDefault(); sfx.unlock(); cv.setPointerCapture(e.pointerId); last = pos(e); tear(last, { x: last.x + 1, y: last.y + 1 }); $(".hand", GIFT).style.opacity = 0; };
+  const move = (e) => {
+    if (!last || done) return;
+    const p2 = pos(e);
+    if (Math.hypot(p2.x - last.x, p2.y - last.y) < 4) return;
+    tear(last, p2);
+    last = p2;
+    const now = performance.now();
+    if (now - lastRip > 90) { lastRip = now; gsfx.rip(); }
+    if (now - lastScrap > 110) { lastScrap = now; scrap(p2.cx, p2.cy); }
+    if (now - lastCheck > 250) { lastCheck = now; check(); }
+  };
+  const up = () => { if (last) { last = null; check(); } };
+  cv.addEventListener("pointerdown", down);
+  cv.addEventListener("pointermove", move);
+  cv.addEventListener("pointerup", up);
+  cv.addEventListener("pointercancel", up);
+}
+
+/* ---------- 3. La boîte résiste : 5 pompes ---------- */
+let pushTries = 0;
+function drawBox() {
+  pushTries = 0;
+  giftFrame("Plus qu'à ouvrir…", "Touche le couvercle pour ouvrir la boîte.",
+    `<div class="box-holder tap">${boxSVG({ wrapped: false, bow: false, rh: false, rv: false })}<div class="hand hand-lid">${HAND}</div></div>`,
+    `<div id="g-resist"></div>`);
+  const holder = $(".box-holder", GIFT);
+  holder.onclick = () => {
+    sfx.unlock();
+    pushTries++;
+    const lid = $("#g-lid", GIFT);
+    lid.classList.remove("strain");
+    void lid.getBoundingClientRect();
+    lid.classList.add("strain");
+    holder.classList.remove("shake");
+    void holder.offsetWidth;
+    holder.classList.add("shake");
+    gsfx.thud();
+    buzz([30, 40, 30]);
+    $(".hand", GIFT).style.opacity = 0;
+    if (pushTries >= 2) showResist();
+  };
+}
+function showResist() {
+  $(".g-title", GIFT).textContent = "Elle résiste !";
+  $(".g-hint", GIFT).textContent = "Il va te falloir un peu de force : fais 5 pompes pour l'ouvrir.";
+  const box = $(".box-holder", GIFT);
+  box.classList.add("small");
+  box.onclick = null;
+  $("#g-resist").innerHTML = `
+    <button class="btn" id="g-cam">${icon("camera")} Me filmer, ça compte tout seul</button>
+    <p class="g-note">Pose le téléphone debout, à 2 m, de profil : tout ton corps doit être visible.</p>
+    <button class="btn secondary" id="g-nose">${icon("nose")} Plutôt le nez sur l'écran</button>
+    <p class="g-note">Téléphone au sol sous ton visage : à chaque pompe, touche l'écran avec le nez.</p>`;
+  $("#g-cam").onclick = () => pushupCamera();
+  $("#g-nose").onclick = () => pushupNose();
+}
+
+function pushFrame(main, bottom) {
+  GIFT.innerHTML = `<div class="g-wrap push">
+    <div class="g-top row-top"><span class="g-kick">5 pompes pour ouvrir la boîte</span><button class="icon-btn light" id="g-back" aria-label="Retour">${icon("close")}</button></div>
+    <div class="g-stage col">${main}</div>
+    <div class="g-bottom">${bottom}</div></div>`;
+  $("#g-back").onclick = () => { giftClean(); drawBox(); showResist(); };
+}
+function repDone(n, total = 5) {
+  const el = $("#g-count", GIFT);
+  if (el) { el.textContent = n; el.classList.remove("bump"); void el.offsetWidth; el.classList.add("bump"); }
+  const dots = GIFT.querySelectorAll(".g-dots span");
+  dots.forEach((d, i) => d.classList.toggle("on", i < n));
+  const mini = $(".mini-box", GIFT);
+  if (mini) { mini.classList.remove("jolt"); void mini.offsetWidth; mini.classList.add("jolt"); mini.style.setProperty("--lift", `${n * 3}px`); }
+  sfx.rep();
+  buzz(25);
+  say(["Une", "Deux", "Trois", "Quatre", "Cinq !"][n - 1] || String(n));
+  if (n >= total) {
+    logEvent("cadeau", { step: "pompes", n });
+    setTimeout(() => { giftClean(); giftStep("open"); }, 900);
+  }
+}
+const MINI_BOX = `<div class="mini-box"><svg viewBox="0 0 120 90" aria-hidden="true"><defs>${PAPER_DEFS}</defs>
+  <rect x="14" y="36" width="92" height="50" rx="4" fill="url(#gkraft)"/><g class="mini-lid"><rect x="8" y="22" width="104" height="18" rx="4" fill="url(#gkraftlid)"/></g></svg></div>`;
+
+function pushupNose() {
+  let n = 0, lastTap = 0;
+  pushFrame(`<div class="g-countwrap"><div id="g-count" class="g-count">0</div><div class="g-dots big">${"<span></span>".repeat(5)}</div></div>
+      <button class="nose-target" id="g-tap"><span>Le nez ici</span></button>`,
+    `${MINI_BOX}<p class="g-note center">Descends bien jusqu'à toucher l'écran, puis remonte bras tendus.</p>`);
+  $("#g-tap").addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    const now = Date.now();
+    if (now - lastTap < 700 || n >= 5) return;
+    lastTap = now;
+    n++;
+    e.currentTarget.classList.remove("hit"); void e.currentTarget.offsetWidth; e.currentTarget.classList.add("hit");
+    repDone(n);
+  });
+}
+
+let poseModel = null;
+async function loadPose(status) {
+  if (poseModel) return poseModel;
+  status("Chargement du détecteur de mouvement… (20 Mo, une seule fois)");
+  const vision = await import("./vendor/vision_bundle.mjs");
+  const files = await vision.FilesetResolver.forVisionTasks(new URL("./vendor/wasm", location.href).href);
+  const opts = (delegate) => ({ baseOptions: { modelAssetPath: new URL("./vendor/pose_landmarker_lite.task", location.href).href, delegate }, runningMode: "VIDEO", numPoses: 1 });
+  try { poseModel = await vision.PoseLandmarker.createFromOptions(files, opts("GPU")); }
+  catch { poseModel = await vision.PoseLandmarker.createFromOptions(files, opts("CPU")); }
+  return poseModel;
+}
+
+async function pushupCamera() {
+  pushFrame(`<div class="cam-box"><div class="cam-mirror"><video playsinline muted autoplay></video><canvas></canvas></div>
+      <div class="cam-hud"><div id="g-count" class="g-count">0</div></div></div>
+      <p class="g-note center" id="g-status">Autorise la caméra…</p>`,
+    `<div class="g-dots big">${"<span></span>".repeat(5)}</div>${MINI_BOX}
+      <button class="btn ghost light" id="g-to-nose">Ça ne compte pas ? Mode nez</button>`);
+  $("#g-to-nose").onclick = () => { giftClean(); pushupNose(); };
+  const status = (t) => { const s = $("#g-status", GIFT); if (s) s.textContent = t; };
+  const video = $("video", GIFT), cv = $(".cam-box canvas", GIFT), g = cv.getContext("2d");
+  let stream = null, raf = 0, alive = true;
+  giftCleanup.push(() => { alive = false; cancelAnimationFrame(raf); if (stream) stream.getTracks().forEach((t) => t.stop()); });
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } }, audio: false });
+    if (!alive) { stream.getTracks().forEach((t) => t.stop()); return; }
+    video.srcObject = stream;
+    await video.play().catch(() => {});
+  } catch {
+    if (!alive) return;
+    toast("Caméra indisponible : on passe au mode nez");
+    giftClean();
+    pushupNose();
+    return;
+  }
+  let model;
+  try { model = await loadPose(status); }
+  catch {
+    if (!alive) return;
+    toast("Le détecteur n'a pas pu se charger : mode nez");
+    giftClean();
+    pushupNose();
+    return;
+  }
+  if (!alive) return;
+  status("Mets-toi en position de pompe, bras tendus.");
+  let n = 0, phase = null, ema = null, lastT = -1, seen = Date.now();
+  const angle = (a, b, c, W, H) => {
+    const v1x = (a.x - b.x) * W, v1y = (a.y - b.y) * H, v2x = (c.x - b.x) * W, v2y = (c.y - b.y) * H;
+    const cos = (v1x * v2x + v1y * v2y) / (Math.hypot(v1x, v1y) * Math.hypot(v2x, v2y) || 1);
+    return (Math.acos(Math.max(-1, Math.min(1, cos))) * 180) / Math.PI;
+  };
+  const loop = () => {
+    if (!alive) return;
+    raf = requestAnimationFrame(loop);
+    if (video.readyState < 2 || video.currentTime === lastT) return;
+    lastT = video.currentTime;
+    const W = video.videoWidth, H = video.videoHeight;
+    if (cv.width !== W) { cv.width = W; cv.height = H; }
+    let res;
+    try { res = model.detectForVideo(video, performance.now()); } catch { return; }
+    g.clearRect(0, 0, W, H);
+    const L = res && res.landmarks && res.landmarks[0];
+    if (!L) {
+      if (Date.now() - seen > 4000) status("Je ne te vois pas : recule le téléphone pour que tout ton corps soit dans l'image.");
+      return;
+    }
+    seen = Date.now();
+    const vis = (i) => (L[i].visibility ?? 1);
+    const side = vis(11) + vis(13) + vis(15) >= vis(12) + vis(14) + vis(16) ? [11, 13, 15, 23] : [12, 14, 16, 24];
+    const [s, e, w, h] = side.map((i) => L[i]);
+    // squelette
+    g.strokeStyle = "rgba(196,170,255,.95)"; g.lineWidth = Math.max(3, W / 120); g.lineCap = "round";
+    g.beginPath(); g.moveTo(w.x * W, w.y * H); g.lineTo(e.x * W, e.y * H); g.lineTo(s.x * W, s.y * H); g.lineTo(h.x * W, h.y * H); g.stroke();
+    g.fillStyle = "#f3d27a";
+    [s, e, w].forEach((p) => { g.beginPath(); g.arc(p.x * W, p.y * H, Math.max(5, W / 80), 0, 7); g.fill(); });
+    if (vis(side[0]) < 0.4 || vis(side[1]) < 0.4 || vis(side[2]) < 0.4) { status("Mets-toi de profil : bras bien visible."); return; }
+    const a = angle(s, e, w, W, H);
+    ema = ema == null ? a : ema * 0.55 + a * 0.45;
+    if (phase === null && ema > 145) { phase = "up"; status("C'est parti ! Descends…"); }
+    else if (phase === "up" && ema < 105) { phase = "down"; status("…et remonte !"); bell(72, 0, 0.12, 0.06); }
+    else if (phase === "down" && ema > 145) {
+      phase = "up";
+      n++;
+      status(n < 5 ? "Encore !" : "Bravo !");
+      repDone(n);
+      if (n >= 5) { alive = false; cancelAnimationFrame(raf); if (stream) stream.getTracks().forEach((t) => t.stop()); }
+    }
+  };
+  loop();
+}
+
+/* ---------- 4. Ouverture ---------- */
+function drawOpen() {
+  let rays = "";
+  for (let i = 0; i < 18; i++) rays += `<path d="M150 150 L${150 + 260 * Math.cos((i * 20 - 4) * Math.PI / 180)} ${150 + 260 * Math.sin((i * 20 - 4) * Math.PI / 180)} L${150 + 260 * Math.cos((i * 20 + 4) * Math.PI / 180)} ${150 + 260 * Math.sin((i * 20 + 4) * Math.PI / 180)}Z" fill="#ffe9a8" opacity="${i % 2 ? .12 : .2}"/>`;
+  giftFrame("Elle s'ouvre !", "", `<div class="box-holder opening">
+      <svg class="rays" viewBox="0 0 300 300" aria-hidden="true">${rays}</svg>
+      ${boxSVG({ wrapped: false, bow: false, rh: false, rv: false, glow: true })}
+      <div class="app-ico"><svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="aig" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#9b7fe6"/><stop offset="1" stop-color="#4a2fa8"/></linearGradient></defs>
+        <rect width="64" height="64" rx="15" fill="url(#aig)"/><path d="M32 10 Q34 30 54 32 Q34 34 32 54 Q30 34 10 32 Q30 30 32 10Z" fill="#fff"/><circle cx="49" cy="15" r="2" fill="#f3d27a"/><circle cx="15" cy="50" r="1.5" fill="#f3d27a"/></svg>
+        <b>Calldam</b></div>
+    </div>`, `<p class="g-hint center reveal">Ton programme était dans la boîte.</p><button class="btn reveal" id="g-next">Découvrir</button>`);
+  sfx.unlock();
+  gsfx.whoosh();
+  setTimeout(() => { sfx.success(); burst(); }, 350);
+  setTimeout(() => sfx.sessionEnd(), 1400);
+  $("#g-next").onclick = () => giftStep("equip");
+}
+function burst() {
+  const b = $(".box-holder", GIFT);
+  if (!b) return;
+  const r = b.getBoundingClientRect();
+  for (let i = 0; i < 26; i++) {
+    const s = document.createElement("i");
+    s.className = "spark";
+    const a = Math.random() * Math.PI * 2, d = 80 + Math.random() * 160;
+    s.style.cssText = `left:${r.left + r.width / 2}px;top:${r.top + r.height * 0.3}px;--tx:${Math.cos(a) * d}px;--ty:${Math.sin(a) * d - 60}px;animation-delay:${Math.random() * 0.2}s`;
+    GIFT.appendChild(s);
+    setTimeout(() => s.remove(), 1600);
+  }
+}
+
+/* ---------- 5. Le matériel en photo ---------- */
+const EQUIP = {
+  par: {
+    name: "Les parallettes", exercise: "parallettes en bois",
+    criteria: ["On voit au moins une parallette (petite barre surélevée posée sur deux pieds)", "C'est un objet réel photographié sur place, pas une image affichée sur un écran"],
+    svg: `<svg viewBox="0 0 120 60" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M14 20h40M20 20l-8 28M48 20l8 28M8 48h14M46 48h14"/><path d="M66 24h40M72 24l-8 24M100 24l8 24M60 48h14M98 48h14" opacity=".55"/></g></svg>`,
+  },
+  bar: {
+    name: "La barre de traction", exercise: "barre de traction",
+    criteria: ["On voit une barre de traction (fixée à un cadre de porte, un mur ou un plafond)", "C'est un objet réel photographié sur place, pas une image affichée sur un écran"],
+    svg: `<svg viewBox="0 0 120 60" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M14 6v50M106 6v50" opacity=".45"/><path d="M14 16h92"/><path d="M30 16v-6h8v6M82 16v-6h8v6"/></g></svg>`,
+  },
+};
+function drawEquip() {
+  const eq = gst().equip || (gst().equip = {});
+  const card = (k) => {
+    const st = eq[k] || {};
+    const status = st.ok ? `<span class="ok">${icon("check")} ${esc(st.note || "Validé")}</span>`
+      : st.busy ? `<span class="busy"><i class="dot-spin"></i> Claude regarde ta photo…</span>`
+      : st.msg ? `<span class="ko">${esc(st.msg)}</span>` : `<span class="muted">À photographier</span>`;
+    return `<div class="eq-card ${st.ok ? "done" : ""}">
+      <div class="eq-fig">${st.thumb ? `<img src="${st.thumb}" alt="">` : EQUIP[k].svg}</div>
+      <div class="eq-txt"><b>${EQUIP[k].name}</b><div class="eq-st">${status}</div>
+        ${st.ok ? "" : `<div class="eq-actions"><label class="btn ${st.busy ? "disabled" : ""}">${icon("camera")} ${st.fails ? "Reprendre" : "Photographier"}<input type="file" accept="image/*" capture="environment" data-eq="${k}" hidden ${st.busy ? "disabled" : ""}></label>
+        ${st.fails >= 1 && !st.busy ? `<button class="btn ghost light" data-trust="${k}">C'est bien le mien</button>` : ""}</div>`}
+      </div></div>`;
+  };
+  const all = eq.par && eq.par.ok && eq.bar && eq.bar.ok;
+  giftFrame("Dernière étape : le matériel", "Prouve que tout est là : prends en photo tes parallettes et ta barre. Claude vérifie.",
+    `<div class="eq-list">${card("par")}${card("bar")}</div>`,
+    `<button class="btn" id="g-eq-next" ${all ? "" : "disabled"}>${all ? "Continuer" : "Deux photos et c'est bon"}</button>`);
+  GIFT.querySelectorAll("input[data-eq]").forEach((inp) => (inp.onchange = () => { if (inp.files[0]) checkEquip(inp.dataset.eq, inp.files[0]); }));
+  GIFT.querySelectorAll("[data-trust]").forEach((b) => (b.onclick = () => { eq[b.dataset.trust] = { ...eq[b.dataset.trust], ok: true, busy: false, note: "Validé sur parole", trust: true }; save(); logEvent("materiel", { k: b.dataset.trust, ok: true, trust: true }); sfx.rep(); drawEquip(); }));
+  $("#g-eq-next").onclick = () => { sfx.go(); giftStep("intro"); };
+}
+async function checkEquip(k, file) {
+  const eq = gst().equip;
+  let full, thumb;
+  try {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const rs = (max, q) => {
+      const s = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = document.createElement("canvas");
+      c.width = Math.round(img.naturalWidth * s); c.height = Math.round(img.naturalHeight * s);
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+      return c.toDataURL("image/jpeg", q);
+    };
+    full = rs(1024, 0.82); thumb = rs(160, 0.7);
+    URL.revokeObjectURL(url);
+  } catch { toast("Impossible de lire cette photo"); return; }
+  eq[k] = { ...(eq[k] || {}), busy: true, thumb, msg: "" };
+  if (gst().step === "equip") drawEquip();
+  let data = null, netErr = false;
+  try {
+    const ctrl = new AbortController();
+    const to = setTimeout(() => ctrl.abort(), 60000);
+    const res = await fetch(CONFIG.analyseUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${CONFIG.analyseKey}`, apikey: CONFIG.analyseKey },
+      body: JSON.stringify({ kind: "equipment", milestone: "equip_" + k, exercise: EQUIP[k].exercise, criteria: EQUIP[k].criteria, image: full.split(",")[1] }),
+      signal: ctrl.signal,
+    });
+    clearTimeout(to);
+    data = await res.json().catch(() => null);
+    if (!res.ok || !data || !data.verdict) netErr = true;
+  } catch { netErr = true; }
+  const st = eq[k];
+  st.busy = false;
+  if (netErr) {
+    Object.assign(st, { ok: true, note: "Vérification impossible, je te fais confiance", trust: true });
+  } else if (data.verdict === "valide" || data.verdict === "presque") {
+    Object.assign(st, { ok: true, note: data.summary || "Validé par Claude" });
+    sfx.success();
+  } else {
+    st.fails = (st.fails || 0) + 1;
+    st.msg = data.summary || "Je ne le vois pas bien. Essaie une autre photo.";
+    sfx.fail();
+  }
+  save();
+  logEvent("materiel", { k, ok: !!st.ok, verdict: data && data.verdict, trust: !!st.trust });
+  if (gst().step === "equip") drawEquip();
+}
+
+/* ---------- 6. Joyeux Noël + principe ---------- */
+function drawIntro() {
+  const pane = gst().pane || 1;
+  if (pane === 1) {
+    const msg = (state.msgs.start && state.msgs.start.body) || CONFIG.giftMessage;
+    giftFrame(`<span class="xmas">Joyeux Noël</span><span class="xmas-name">${esc(CONFIG.name)}</span>`, "",
+      `<div class="g-letter"><div class="env">${ENVELOPE}</div><div class="letter-body" id="g-msg">${esc(msg).replace(/\n/g, "<br>")}</div><p class="from">${esc(CONFIG.giftFrom)}</p></div>`,
+      `<button class="btn" id="g-p2">La suite</button>`);
+    $("#g-p2").onclick = () => { gst().pane = 2; save(); sfx.rep(); drawIntro(); };
+    // Message personnel de Thibaut s'il en a écrit un
+    if (!state.msgs.start) coachCall({ action: "unlock", stages: ["start"] }, 5000).then((u) => {
+      const m = u && u.messages && u.messages[0];
+      if (m && m.body) {
+        state.msgs.start = { body: m.body, read: true };
+        save();
+        const el = $("#g-msg", GIFT);
+        if (el) el.innerHTML = esc(m.body).replace(/\n/g, "<br>");
+      }
+    }).catch(() => {});
+    return;
+  }
+  const pts = [
+    ["5 minutes par jour", "une séance guidée à la voix et au chrono."],
+    ["Des paliers", "du L-sit au tuck planche, puis la full planche."],
+    ["Un test par palier", "réussi, tu avances ; trop facile, tu avances plus vite."],
+    ["Claude te corrige", "aux étapes clés, ta posture est vérifiée en photo."],
+    ["Pas de stress", "séance express, sans matériel ou mode vacances : ta série tient."],
+  ];
+  giftFrame("Le principe", "",
+    `<ul class="g-points">${pts.map(([a, b]) => `<li><b>${a}</b><span>${b}</span></li>`).join("")}
+      ${foldable() ? `<li><b>Plie ton téléphone</b><span>à 90° et pose-le : le chrono s'affiche en haut.</span></li>` : ""}</ul>`,
+    `<button class="btn" id="g-go">C'est parti</button>`);
+  $("#g-go").onclick = () => { sfx.unlock(); sfx.success(); giftFinish(); };
+}
+
+// Premier affichage : app.js a déjà appelé render() avant que ce fichier soit chargé
+if (!state.startedAt) giftShow();

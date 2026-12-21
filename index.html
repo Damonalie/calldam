@@ -16,19 +16,20 @@
 </head>
 <body>
   <header class="top">
-    <span class="brand">Calldam</span>
-    <button class="icon-btn" id="btn-settings" aria-label="Réglages">⚙</button>
+    <span class="brand"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5Q13 11 21.5 12Q13 13 12 21.5Q11 13 2.5 12Q11 11 12 2.5Z" fill="currentColor"/></svg>Calldam</span>
+    <button class="icon-btn" id="btn-settings" aria-label="Réglages"></button>
   </header>
 
   <main id="view"></main>
 
   <nav class="tabs" id="tabs">
-    <button data-tab="today" class="active"><span class="ti">✦</span>Aujourd'hui</button>
-    <button data-tab="program"><span class="ti">◎</span>Programme</button>
-    <button data-tab="progress"><span class="ti">↗</span>Progrès</button>
-    <button data-tab="badges"><span class="ti">✪</span>Badges</button>
+    <button data-tab="today" class="active"><span class="ti" data-icon="today"></span>Aujourd'hui</button>
+    <button data-tab="program"><span class="ti" data-icon="program"></span>Programme</button>
+    <button data-tab="progress"><span class="ti" data-icon="progress"></span>Progrès</button>
+    <button data-tab="badges"><span class="ti" data-icon="badges"></span>Badges</button>
   </nav>
 
+  <div id="gift" class="gift-screen" hidden></div>
   <div id="overlay" class="overlay" hidden></div>
   <div id="toast" class="toast" hidden></div>
 
@@ -36,5 +37,6 @@
   <script src="program.js"></script>
   <script src="figures.js"></script>
   <script src="app.js"></script>
+  <script src="gift.js"></script>
 </body>
 </html>

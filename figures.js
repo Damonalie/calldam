@@ -38,3 +38,29 @@ function figureSVG(poseId, cls = "") {
     <circle class="fig-head" cx="${p.head[0]}" cy="${p.head[1]}" r="8" />
   </svg>`;
 }
+
+// Icônes dessinées (pas d'émoji)
+const ICON_PATHS = {
+  gear: '<circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v2.6M12 18.9v2.6M2.5 12h2.6M18.9 12h2.6M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/><circle cx="12" cy="12" r="6.6"/>',
+  close: '<path d="M6 6l12 12M18 6L6 18"/>',
+  pause: '<path d="M9 5v14M15 5v14"/>',
+  play: '<path d="M8 5l11 7-11 7z" fill="currentColor"/>',
+  check: '<path d="M5 12.5l4.5 4.5L19 7"/>',
+  cross: '<path d="M7 7l10 10M17 7L7 17"/>',
+  bolt: '<path d="M13 2.5L5 13.5h6l-1 8 8-11h-6z" fill="currentColor" stroke-linejoin="round"/>',
+  spark: '<path d="M12 2.5Q13 11 21.5 12Q13 13 12 21.5Q11 13 2.5 12Q11 11 12 2.5Z" fill="currentColor" stroke="none"/>',
+  today: '<path d="M12 3.5Q12.9 11.1 20.5 12Q12.9 12.9 12 20.5Q11.1 12.9 3.5 12Q11.1 11.1 12 3.5Z"/>',
+  program: '<circle cx="5" cy="18" r="2"/><circle cx="12" cy="7" r="2"/><circle cx="19" cy="15" r="2"/><path d="M6.2 16.3l4.6-7.6M13.4 8.6l4.4 4.8"/>',
+  progress: '<path d="M4 20h16M7 16v-4M12 16V7M17 16v-6"/>',
+  badges: '<circle cx="12" cy="9" r="5.5"/><path d="M8.8 13.6L7 21.5l5-2.6 5 2.6-1.8-7.9"/>',
+  letter: '<rect x="3" y="5.5" width="18" height="13" rx="2"/><path d="M3.5 6.5l8.5 6.5 8.5-6.5"/>',
+  camera: '<path d="M4 8h3l2-2.5h6L17 8h3v11H4z" stroke-linejoin="round"/><circle cx="12" cy="13.2" r="3.4"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/>',
+  star: '<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z" fill="currentColor" stroke-linejoin="round"/>',
+  chevrons: '<path d="M6 6l6 6-6 6M12 6l6 6-6 6"/>',
+  eye: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>',
+  nose: '<path d="M12 4c-1 4-3 7-3 10a3 3 0 006 0c0-3-2-6-3-10z"/>',
+};
+function icon(name, cls = "") {
+  return `<svg class="ic ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">${ICON_PATHS[name] || ""}</svg>`;
+}

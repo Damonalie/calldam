@@ -24,6 +24,9 @@ function defaultState() {
     photos: {},
     early: 0,
     settings: { sound: true, voice: true },
+    gift: { step: "ribbons", equip: {} }, // déballage au premier lancement
+    msgs: {},                           // messages de Thibaut débloqués : id -> { body, read }
+    teasers: [],                        // paliers qui cachent un message
   };
 }
 
@@ -53,6 +56,7 @@ const fmtDate = (k) => { const [, m, d] = k.split("-"); return `${+d}/${+m}`; };
 const onVacation = () => state.vacation.some((v) => !v.to);
 const inVacation = (k) => state.vacation.some((v) => k >= v.from && (!v.to || k <= v.to));
 function setVacation(on) {
+  logEvent(on ? "vacances_on" : "vacances_off");
   if (on && !onVacation()) state.vacation.push({ from: today(), to: null });
   if (!on) state.vacation.forEach((v) => { if (!v.to) v.to = today(); });
   save();
@@ -238,6 +242,9 @@ function completeSession(s, { feeling, repeat = false, results = null }) {
   state.history.push(entry);
   save();
   checkBadges();
+  logEvent(s.type === "T" ? "test" : s.type === "X" ? "express" : s.type === "R" ? "repos" : "seance",
+    { type: s.type, feeling, results: results || undefined, passed: entry.passed, early: s.early || undefined });
+  if (outcome === "passed") syncMessages();
   return outcome;
 }
 
@@ -311,6 +318,7 @@ function checkBadges() {
   if (got.length) {
     save();
     const b = BADGES.find((x) => x.id === got[0]);
+    logEvent("badge", { ids: got });
     setTimeout(() => { sfx.badge(); toast(`Nouveau badge : ${got.map((id) => BADGES.find((x) => x.id === id)?.name).join(", ")}`, medalSVG(b, true)); }, 400);
   }
   return got;
@@ -329,6 +337,7 @@ function medalSVG(b, unlocked) {
   const [c1, c2] = MEDAL_COLORS[b.cat] || MEDAL_COLORS.special;
   const fill = unlocked ? `url(#${id}g)` : "var(--line)";
   const ring = unlocked ? "rgba(255,255,255,.6)" : "var(--muted)";
+  const glyph = unlocked && b.icon.startsWith("g:") ? b.icon.slice(2) : null;
   const txt = unlocked ? b.icon : "?";
   const fs = txt.length > 2 ? 17 : txt.length > 1 ? 22 : 28;
   let shape;
@@ -359,7 +368,7 @@ function medalSVG(b, unlocked) {
   return `<svg viewBox="0 0 100 100" aria-hidden="true">
     <defs><linearGradient id="${id}g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${c1}"/><stop offset="1" stop-color="${c2}"/></linearGradient></defs>
     ${shape}
-    <text x="50" y="${b.cat === "stage" ? 50 : 51}" text-anchor="middle" dominant-baseline="central" font-family="-apple-system,Segoe UI,Roboto,sans-serif" font-weight="800" font-size="${fs}" fill="${unlocked ? "#fff" : "var(--muted)"}">${esc(txt)}</text>
+    ${glyph ? `<g transform="translate(${50 - 13} ${(b.cat === "stage" ? 47 : 50) - 13}) scale(1.08)" fill="none" color="#fff" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${ICON_PATHS[glyph] || ""}</g>` : `<text x="50" y="${b.cat === "stage" ? 50 : 51}" text-anchor="middle" dominant-baseline="central" font-family="-apple-system,Segoe UI,Roboto,sans-serif" font-weight="800" font-size="${fs}" fill="${unlocked ? "#fff" : "var(--muted)"}">${esc(txt)}</text>`}
     ${sparkle}
   </svg>`;
 }
@@ -540,41 +549,84 @@ function render() {
   const home = !state.startedAt || tab === "today";
   document.body.classList.toggle("home", home);
   $("#tabs").hidden = !state.startedAt;
-  if (!state.startedAt) { v.innerHTML = welcomeView(); bindWelcome(); return; }
+  if (!state.startedAt) { v.innerHTML = ""; if (typeof giftShow === "function") giftShow(); return; }
   if (tab === "today") { v.innerHTML = todayView(); bindToday(); }
   else if (tab === "program") { v.innerHTML = programView(); bindProgram(); }
-  else if (tab === "progress") { v.innerHTML = progressView(); }
+  else if (tab === "progress") { v.innerHTML = progressView(); v.querySelectorAll("[data-msg]").forEach((b) => (b.onclick = () => openLetter(b.dataset.msg))); }
   else { v.innerHTML = badgesView(); bindBadges(); }
 }
 
-function welcomeView() {
-  return `
-    <div class="hero"><div class="fig">${figureSVG("adv")}</div><h1>Calldam</h1>
-      <p class="small muted" style="margin:0">Du L-sit à la planche, 5 minutes par jour</p></div>
-    <div class="card accent gift">
-      <div class="kicker">Pour ${esc(CONFIG.name)}</div>
-      <p>${esc(CONFIG.giftMessage)}</p>
-      <p class="from">${esc(CONFIG.giftFrom)}</p>
-    </div>
-    <div class="card">
-      <ul class="steps">
-        <li>Une séance guidée par jour, au minuteur et à la voix.</li>
-        <li>Des paliers validés par des tests : trop facile, tu avances plus vite ; pas encore, on consolide.</li>
-        <li>Aux étapes clés, Claude corrige ta posture en photo.</li>
-        <li>Pas de matériel ou pas le temps ? Séance adaptée, séance express, mode vacances.</li>
-        ${foldable() ? `<li>Téléphone pliable : plie-le à 90° et pose-le, le chrono s'affiche en haut.</li>` : ""}
-      </ul>
-      <button class="btn" id="btn-start">C'est parti</button>
-    </div>`;
+/* ============================================================
+   Lien avec Thibaut : messages cachés et suivi
+   ============================================================ */
+
+const COACH_URL = (CONFIG.analyseUrl || "").replace("analyse-posture", "coach");
+async function coachCall(body, ms = 8000) {
+  if (!COACH_URL) throw new Error("hors ligne");
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), ms);
+  try {
+    const res = await fetch(COACH_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${CONFIG.analyseKey}`, apikey: CONFIG.analyseKey },
+      body: JSON.stringify(body),
+      signal: ctrl.signal,
+    });
+    return await res.json();
+  } finally { clearTimeout(t); }
 }
-function bindWelcome() {
-  $("#btn-start").onclick = () => {
-    sfx.unlock();
-    sfx.success();
-    state.startedAt = new Date().toISOString();
+function snapshot() {
+  return { stage: state.pos.stage, week: state.pos.week, day: state.pos.day, streak: streak(), sessions: sessionsDone(), badges: Object.keys(state.badges).length };
+}
+function logEvent(kind, data = {}) {
+  if (!COACH_URL) return;
+  try {
+    fetch(COACH_URL, {
+      method: "POST", keepalive: true,
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${CONFIG.analyseKey}`, apikey: CONFIG.analyseKey },
+      body: JSON.stringify({ action: "event", kind, data: { ...data, snap: snapshot() } }),
+    }).catch(() => {});
+  } catch {}
+}
+const MSG_TITLES = { start: "Joyeux Noël" };
+function msgTitle(id) {
+  if (MSG_TITLES[id]) return MSG_TITLES[id];
+  const k = STAGES.findIndex((s) => s.id === id);
+  return k >= 0 ? `Palier ${k + 1} validé · ${STAGES[k].title}` : id;
+}
+async function syncMessages() {
+  try {
+    const t = await coachCall({ action: "teasers" });
+    if (Array.isArray(t.stages)) state.teasers = t.stages;
+    const want = ["start", ...STAGES.filter((s) => state.stagePassed[s.id]).map((s) => s.id)].filter((id) => state.teasers.includes(id));
+    if (want.length) {
+      const u = await coachCall({ action: "unlock", stages: want });
+      for (const m of u.messages || []) {
+        const old = state.msgs[m.stage_id];
+        if (!old || old.body !== m.body) state.msgs[m.stage_id] = { body: m.body, read: m.stage_id === "start" ? (old ? old.read : !!state.startedAt) : false };
+      }
+    }
     save();
-    render();
-  };
+    if (state.startedAt && overlay.hidden && !RUN) render();
+  } catch {}
+}
+const unreadMsg = () => Object.keys(state.msgs).find((k) => !state.msgs[k].read);
+const ENVELOPE = `<svg viewBox="0 0 120 80" aria-hidden="true"><defs><linearGradient id="envg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="var(--accent-2)"/><stop offset="1" stop-color="var(--accent)"/></linearGradient></defs>
+  <rect x="6" y="10" width="108" height="64" rx="6" fill="url(#envg)"/><path d="M6 16 L60 50 L114 16" fill="none" stroke="rgba(255,255,255,.7)" stroke-width="3" stroke-linejoin="round"/>
+  <circle cx="60" cy="48" r="9" fill="var(--gold)"/><path d="M60 42 Q60.8 47.2 66 48 Q60.8 48.8 60 54 Q59.2 48.8 54 48 Q59.2 47.2 60 42Z" fill="#fff"/></svg>`;
+function openLetter(id) {
+  const m = state.msgs[id];
+  if (!m) return;
+  m.read = true;
+  save();
+  sfx.success();
+  openOverlay(`<div class="runner-top"><span class="kicker">Message de ${esc(CONFIG.giftFrom)}</span><button class="icon-btn" id="x">${icon("close")}</button></div>
+    <div class="letter"><div class="env">${ENVELOPE}</div><h2 class="center">${esc(msgTitle(id))}</h2>
+    <div class="letter-body">${esc(m.body).replace(/\n/g, "<br>")}</div><p class="from">${esc(CONFIG.giftFrom)}</p></div>`,
+    `<button class="btn" id="btn-letter-ok">Merci !</button>`);
+  $("#x").onclick = closeOverlay;
+  $("#btn-letter-ok").onclick = closeOverlay;
+  logEvent("message_lu", { id });
 }
 
 function pendingMilestone() {
@@ -622,27 +674,31 @@ function todayView() {
   let html = `
     <div class="stats">
       <div class="stat"><b>${Math.min(state.pos.stage + 1, STAGES.length)}<small style="font-size:.6em;color:var(--muted)">/${STAGES.length}</small></b><span>palier</span></div>
-      <div class="stat"><b>${st}${onVacation() ? "⏸" : ""}</b><span>jour${st > 1 ? "s" : ""} de série</span></div>
+      <div class="stat"><b>${st}${onVacation() ? icon("pause","inl") : ""}</b><span>jour${st > 1 ? "s" : ""} de série</span></div>
       <div class="stat"><b>${nb}</b><span>badge${nb > 1 ? "s" : ""}</span></div>
     </div>`;
 
   // Un seul bandeau, par ordre de priorité
   const pm = pendingMilestone();
-  if (onVacation()) {
+  const um = unreadMsg();
+  if (um) {
+    html += `<div class="card accent banner"><div class="ban-ic">${icon("letter")}</div><div><h3>Un message de ${esc(CONFIG.giftFrom)}</h3><p class="small">${um === "start" ? "Pour bien commencer." : "Débloqué en validant ton palier."}</p></div>
+      <button class="btn" id="btn-letter" data-msg="${esc(um)}">Lire</button></div>`;
+  } else if (onVacation()) {
     html += `<div class="card warn banner"><div><h3>Mode vacances</h3><p class="small">Ta série est en pause, rien n'est perdu.</p></div>
       <button class="btn" id="btn-vac-off">Je reprends</button></div>`;
   } else if (pm) {
     html += `<div class="card warn banner"><div><h3>${esc(MILESTONES[pm].title)}</h3><p class="small">Palier validé, il reste la photo.</p></div>
       <button class="btn" data-photo="${pm}">Photo</button></div>`;
   } else if (finished() && !doneToday()) {
-    html += `<div class="card accent banner"><div><h3>Full planche validée ✦</h3><p class="small">Mode entretien. Chapeau !</p></div></div>`;
+    html += `<div class="card accent banner"><div><h3>Full planche validée ${icon("star","inl")}</h3><p class="small">Mode entretien. Chapeau !</p></div></div>`;
   } else if (!doneToday() && suggestEarlyTest()) {
     html += `<div class="card accent banner"><div><h3>Ça a l'air facile</h3><p class="small">Passe le test du palier dès aujourd'hui ?</p></div>
       <button class="btn" id="btn-early">Test</button></div>`;
   } else if (doneToday()) {
-    html += `<div class="card accent banner"><div><h3>Séance du jour faite ✓</h3><p class="small">À demain pour la suite.</p></div></div>`;
+    html += `<div class="card accent banner"><div><h3>Séance du jour faite ${icon("check","inl")}</h3><p class="small">À demain pour la suite.</p></div></div>`;
   } else if (expressToday()) {
-    html += `<div class="card accent banner"><div><h3>Express faite ⚡</h3><p class="small">Ta série est sauve. Séance complète possible.</p></div></div>`;
+    html += `<div class="card accent banner"><div><h3>Express faite ${icon("bolt","inl")}</h3><p class="small">Ta série est sauve. Séance complète possible.</p></div></div>`;
   }
 
   const s = todaySession();
@@ -655,7 +711,7 @@ function todayView() {
         <button class="btn" id="btn-go" style="margin-top:1dvh">${doneToday() ? "Refaire une séance" : "Commencer la séance"}</button>
         <div class="row" style="margin-top:.6dvh">
           ${s.type === "R" && !doneToday() ? `<button class="btn ghost" id="btn-rest-done">Repos fait</button>` : ""}
-          ${!doneToday() && s.type !== "R" ? `<button class="btn ghost" id="btn-express">⚡ Express 2 min</button>` : ""}
+          ${!doneToday() && s.type !== "R" ? `<button class="btn ghost" id="btn-express">${icon("bolt")} Express 2 min</button>` : ""}
           ${!onVacation() ? `<button class="btn ghost" id="btn-vac-on">Vacances</button>` : ""}
         </div>
       </div>
@@ -668,6 +724,7 @@ function bindToday() {
   on("btn-rest-done", () => { completeSession(todaySession(), { feeling: "ok" }); sfx.rep(); render(); });
   on("btn-express", () => runSession(expressSession()));
   on("btn-early", () => { state.earlyTest = true; save(); render(); });
+  on("btn-letter", (e) => openLetter(e.currentTarget.dataset.msg));
   on("btn-vac-on", () => { setVacation(true); toast("Mode vacances : ta série est en pause"); render(); });
   on("btn-vac-off", () => { setVacation(false); toast("Bon retour !"); render(); });
   document.querySelectorAll("[data-photo]").forEach((b) => (b.onclick = () => openPhoto(b.dataset.photo)));
@@ -702,7 +759,7 @@ function programView() {
   STAGES.forEach((x, k) => {
     if (k) nodes += `<span class="link ${state.stagePassed[STAGES[k - 1].id] ? "done" : ""}"></span>`;
     const cls = ["node", state.stagePassed[x.id] ? "done" : "", k === state.pos.stage ? "current" : "", k === i ? "sel" : "", x.phase === 2 ? "p2" : ""].join(" ");
-    nodes += `<button class="${cls}" data-stage="${k}">${state.stagePassed[x.id] ? "✓" : k + 1}</button>`;
+    nodes += `<button class="${cls}" data-stage="${k}">${state.stagePassed[x.id] ? icon("check") : k + 1}</button>`;
   });
   const crit = s.tests.map((t) => `${esc(EXERCISES[t.ex].name)} ${t.target} s`).join(" + ");
   let week = "";
@@ -730,6 +787,9 @@ function programView() {
         <div style="flex:0 0 38%;height:10dvh;color:var(--text)">${figureSVG(EXERCISES[s.tests[s.tests.length - 1].ex].pose)}</div>
         <div><p class="small" style="margin:0 0 .4dvh">${esc(s.goal)}</p><p class="small muted" style="margin:0">Test : ${crit}${s.photo ? " · photo" : ""}</p></div>
       </div>
+      ${state.teasers.includes(s.id) ? (state.msgs[s.id]
+        ? `<button class="teaser" data-msg="${s.id}">${icon("letter")} Relire le message de ${esc(CONFIG.giftFrom)}</button>`
+        : `<p class="teaser">${icon("letter")} Un message de ${esc(CONFIG.giftFrom)} t'attend à la fin de ce palier</p>`) : ""}
       ${s.phase === 2 && i === STAGES.findIndex((x) => x.phase === 2) ? `<p class="tiny muted" style="margin:0">La full planche demande souvent encore 1 à 2 ans de travail régulier. Chaque palier compte.</p>` : ""}
       ${week}
       <div class="push" style="padding-top:1dvh">
@@ -743,13 +803,14 @@ function bindProgram() {
   document.querySelectorAll("[data-day]").forEach((b) => (b.onclick = () => previewDay(+b.dataset.day)));
   const e = $("#btn-early");
   if (e) e.onclick = () => { state.earlyTest = true; save(); tab = "today"; render(); toast("Test prévu pour ta prochaine séance"); };
+  document.querySelectorAll("button[data-msg]").forEach((b) => (b.onclick = () => openLetter(b.dataset.msg)));
   $("#btn-sample").onclick = () => previewStage(selStage ?? Math.min(state.pos.stage, STAGES.length - 1));
 }
 function previewDay(d) {
   const isToday = d === state.pos.day;
   const s = isToday ? todaySession() : sessionAt({ ...state.pos, day: d });
   openOverlay(`
-    <div class="runner-top"><span class="kicker">Aperçu · jour ${d}</span><button class="icon-btn" id="x">✕</button></div>
+    <div class="runner-top"><span class="kicker">Aperçu · jour ${d}</span><button class="icon-btn" id="x">${icon("close")}</button></div>
     ${sessionHead(s)}<p class="small muted">${sessionNote(s)}</p>${blockList(s.blocks)}`,
     isToday ? `<button class="btn" id="btn-run">Faire cette séance</button>`
       : `<p class="small muted center">${d < state.pos.day ? "Séance déjà faite." : "Cette séance arrive bientôt."}</p>`);
@@ -762,7 +823,7 @@ function previewStage(i) {
   const w = s.weeks[0];
   const p = s.photo ? state.photos[s.photo] : null;
   openOverlay(`
-    <div class="runner-top"><span class="kicker">Palier ${i + 1} · séances types</span><button class="icon-btn" id="x">✕</button></div>
+    <div class="runner-top"><span class="kicker">Palier ${i + 1} · séances types</span><button class="icon-btn" id="x">${icon("close")}</button></div>
     <h2>${esc(s.title)}</h2>
     <div class="kicker">Séance planche</div>${blockList(adaptBlocks(w.A))}
     <div class="kicker">Séance barre</div>${blockList(adaptBlocks(w.B))}`,
@@ -791,6 +852,7 @@ function progressView() {
   const photos = Object.entries(MILESTONES).filter(([k]) => state.photos[k] && state.photos[k].thumb)
     .map(([k, m]) => `<button class="th ${state.photos[k].passed ? "ok" : ""}" data-photo="${k}" style="background:none;border:0;padding:0"><img src="${state.photos[k].thumb}" alt="">${esc(EXERCISES[m.ex].name.split(" ")[0])}</button>`).join("");
   const done = Object.keys(state.stagePassed).length;
+  const letters = Object.keys(state.msgs).map((k) => `<button class="chip ${state.msgs[k].read ? "" : "on"}" data-msg="${esc(k)}">${icon("letter")} ${esc(k === "start" ? "Noël" : `Palier ${STAGES.findIndex((s) => s.id === k) + 1}`)}</button>`).join("");
   return `<h1 style="flex:none;margin:0">Progrès</h1>
     <div class="stats">
       <div class="stat"><b>${done}/${STAGES.length}</b><span>paliers</span></div>
@@ -805,8 +867,9 @@ function progressView() {
       <div class="kicker">Records</div>
       ${recs ? `<div class="recs">${recs}</div>` : `<p class="muted small">Tes meilleures tenues apparaîtront ici.</p>`}
       ${lastTest ? `<div class="kicker" style="margin-top:1.2dvh">Dernier test · ${fmtDate(lastTest.date)}</div>
-        <p class="small" style="margin:0">${esc(STAGES[lastTest.stage].title)} : ${Object.entries(lastTest.results).map(([k, v]) => `${esc(EXERCISES[k].name)} ${v} s`).join(", ")} ${lastTest.passed ? "✓" : "· à retenter"}</p>` : ""}
+        <p class="small" style="margin:0">${esc(STAGES[lastTest.stage].title)} : ${Object.entries(lastTest.results).map(([k, v]) => `${esc(EXERCISES[k].name)} ${v} s`).join(", ")} ${lastTest.passed ? icon("check","inl") : "· à retenter"}</p>` : ""}
       ${photos ? `<div class="kicker" style="margin-top:1.2dvh">Tests photo</div><div class="thumbs">${photos}</div>` : ""}
+      ${letters ? `<div class="kicker" style="margin-top:1.2dvh">Messages de ${esc(CONFIG.giftFrom)}</div><div class="row letters">${letters}</div>` : ""}
     </div>`;
 }
 
@@ -830,7 +893,7 @@ function showBadge(b) {
   const p = badgeProgress(b.id);
   if (u) sfx.badge();
   openOverlay(`
-    <div class="runner-top"><span class="kicker">${u ? "Badge obtenu" : "Badge mystère"}</span><button class="icon-btn" id="x">✕</button></div>
+    <div class="runner-top"><span class="kicker">${u ? "Badge obtenu" : "Badge mystère"}</span><button class="icon-btn" id="x">${icon("close")}</button></div>
     <div class="badge-detail center" style="margin:auto 0">
       <div class="medal ${u ? "medal-pop" : ""}">${medalSVG(b, u)}</div>
       <h1>${u ? esc(b.name) : "???"}</h1>
@@ -972,7 +1035,7 @@ function quitRunner() {
     RUN.quitArmed = true;
     const q = $("#btn-quit");
     if (q) q.textContent = "Quitter ?";
-    setTimeout(() => { if (RUN) { RUN.quitArmed = false; const q2 = $("#btn-quit"); if (q2) q2.textContent = "✕"; } }, 2500);
+    setTimeout(() => { if (RUN) { RUN.quitArmed = false; const q2 = $("#btn-quit"); if (q2) q2.innerHTML = icon("close"); } }, 2500);
     return;
   }
   clearTick();
@@ -1011,7 +1074,7 @@ function renderRunner() {
   const ex = EXERCISES[st.b.ex];
   const prog = steps.map((_, k) => `<span class="${k < RUN.i || RUN.phase === "finish" ? "on" : ""}"></span>`).join("");
   const head = `<div class="runner-top"><span class="kicker">${esc(day.title)}</span>
-    <button class="icon-btn" id="btn-quit">✕</button></div><div class="runner-progress">${prog}</div>`;
+    <button class="icon-btn" id="btn-quit">${icon("close")}</button></div><div class="runner-progress">${prog}</div>`;
   const setLabel = st.b.sets > 1 && st.b.kind !== "test" ? ` · série ${st.s}/${st.b.sets}` : "";
   const nextInfo = () => {
     const n = stepAt(RUN.i + 1);
@@ -1027,18 +1090,18 @@ function renderRunner() {
     if (isTest) {
       const rows = day.stage.tests.map((t) => {
         const v = RUN.results[t.ex] || 0;
-        return `<li><span class="mark ${v >= t.target ? "ok" : "ko"}">${v >= t.target ? "✓" : "✗"}</span><div><b>${esc(EXERCISES[t.ex].name)}</b> : ${v} s <span class="muted">(objectif ${t.target} s)</span></div></li>`;
+        return `<li><span class="mark ${v >= t.target ? "ok" : "ko"}">${v >= t.target ? icon("check") : icon("cross")}</span><div><b>${esc(EXERCISES[t.ex].name)}</b> : ${v} s <span class="muted">(objectif ${t.target} s)</span></div></li>`;
       }).join("");
       const pass = day.stage.tests.every((t) => (RUN.results[t.ex] || 0) >= t.target);
       res = `<ul class="checklist">${rows}</ul>
         <div class="card ${pass ? "accent" : "warn"} small">${pass
-          ? `<b>Palier validé ✦</b> ${day.early ? "Tu passes directement au palier suivant." : "Le palier suivant commence après le repos de demain."}`
+          ? `<b>Palier validé ${icon("star","inl")}</b> ${day.early ? "Tu passes directement au palier suivant." : "Le palier suivant commence après le repos de demain."}`
           : day.early ? "Pas encore : tu reprends tes séances là où tu en étais."
           : "Pas encore : une semaine de consolidation, puis on retente. Chacun son rythme."}</div>`;
     }
     const mainEx = isTest ? day.blocks[day.blocks.length - 1].ex : (day.blocks.find((b) => b.ex !== "wrist") || day.blocks[0]).ex;
     top += `<div class="runner-fig sm">${figureSVG(EXERCISES[mainEx].pose)}</div>
-      <h1 class="center">${isTest ? "Test terminé" : day.type === "X" ? "Express bouclée ⚡" : "Séance terminée ✦"}</h1>${res}`;
+      <h1 class="center">${isTest ? "Test terminé" : day.type === "X" ? "Express bouclée" : "Séance terminée"}</h1>${res}`;
     bottom = `<p class="center muted small" style="margin:0">Comment c'était ?</p>
       <div class="feel" id="feel"><button data-f="easy">Facile</button><button data-f="ok" class="sel">Bien</button><button data-f="hard">Trop dur</button></div>
       <p class="small muted" id="feel-hint" hidden>Pas de souci : tu peux la refaire demain avant de passer à la suite.</p>
@@ -1165,7 +1228,7 @@ function closePhoto() {
   P = null;
   closeOverlay();
 }
-const photoHead = () => `<div class="runner-top"><span class="kicker">${esc(MILESTONES[P.milestone].title)}</span><button class="icon-btn" id="btn-px">✕</button></div>`;
+const photoHead = () => `<div class="runner-top"><span class="kicker">${esc(MILESTONES[P.milestone].title)}</span><button class="icon-btn" id="btn-px">${icon("close")}</button></div>`;
 const bindPhotoHead = () => { $("#btn-px").onclick = closePhoto; };
 
 function renderPhotoIntro() {
@@ -1305,11 +1368,12 @@ async function analyse() {
 function storePhoto(entry) {
   state.photos[P.milestone] = Object.assign({ date: today(), thumb: P.thumb }, entry);
   save();
+  logEvent("photo", { milestone: P.milestone, passed: !!entry.passed, source: entry.source, verdict: entry.verdict });
   checkBadges();
 }
 
 function renderResult(data) {
-  const labels = { valide: ["Posture validée ✦", "ok"], presque: ["Presque !", "mid"], a_corriger: ["À corriger", "ko"], illisible: ["Photo difficile à lire", "ko"] };
+  const labels = { valide: ["Posture validée", "ok"], presque: ["Presque !", "mid"], a_corriger: ["À corriger", "ko"], illisible: ["Photo difficile à lire", "ko"] };
   const [label, cls] = labels[data.verdict] || labels.a_corriger;
   const passed = data.verdict === "valide";
   if (passed) sfx.success(); else sfx.fail();
@@ -1317,7 +1381,7 @@ function renderResult(data) {
   const stageIdx = STAGES.findIndex((x) => x.photo === P.milestone);
   const canConso = data.verdict === "a_corriger" && stageIdx >= 0 && state.stagePassed[STAGES[stageIdx].id] && state.pos.stage <= stageIdx + 1;
   const crit = (data.criteria || [])
-    .map((c) => `<li><span class="mark ${c.ok ? "ok" : "ko"}">${c.ok ? "✓" : "✗"}</span><div><b>${esc(c.label)}</b> <span class="muted">${esc(c.comment)}</span></div></li>`)
+    .map((c) => `<li><span class="mark ${c.ok ? "ok" : "ko"}">${c.ok ? icon("check") : icon("cross")}</span><div><b>${esc(c.label)}</b> <span class="muted">${esc(c.comment)}</span></div></li>`)
     .join("");
   const tips = (data.tips || []).slice(0, 2).map((t) => `<li>${esc(t)}</li>`).join("");
   openOverlay(`${photoHead()}
@@ -1369,7 +1433,7 @@ function renderSelfCheck(errorMsg) {
 function openSettings() {
   const code = () => btoa(unescape(encodeURIComponent(JSON.stringify({ ...state, photos: Object.fromEntries(Object.entries(state.photos).map(([k, v]) => [k, { ...v, thumb: null }])) }))));
   openOverlay(`
-    <div class="runner-top"><h2 style="margin:0">Réglages</h2><button class="icon-btn" id="x">✕</button></div>
+    <div class="runner-top"><h2 style="margin:0">Réglages</h2><button class="icon-btn" id="x">${icon("close")}</button></div>
     <div class="setting"><span>Sons</span><input type="checkbox" id="s-sound" ${state.settings.sound ? "checked" : ""}></div>
     <div class="setting"><span>Voix${frVoice ? ` <span class="tiny muted">(${esc(frVoice.name)})</span>` : ""}</span><input type="checkbox" id="s-voice" ${state.settings.voice ? "checked" : ""}></div>
     <div class="setting"><span>Mode vacances <span class="tiny muted">(série en pause)</span></span><input type="checkbox" id="s-vac" ${onVacation() ? "checked" : ""}></div>
@@ -1414,6 +1478,8 @@ function openSettings() {
    Démarrage
    ============================================================ */
 
+$("#btn-settings").innerHTML = icon("gear");
+document.querySelectorAll("[data-icon]").forEach((el) => (el.innerHTML = icon(el.dataset.icon)));
 makeStars();
 updateFlex();
 window.addEventListener("resize", updateFlex);
@@ -1425,3 +1491,4 @@ document.addEventListener("visibilitychange", () => {
   }
 });
 render();
+if (state.startedAt) syncMessages();
