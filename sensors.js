@@ -1,4 +1,4 @@
-/* Calldam : aides en direct pendant les tenues.
+/* calli-dami : aides en direct pendant les tenues.
    - Capteur dos : le téléphone posé à plat sur le bas du dos (ou les cuisses en L-sit) bipe quand c'est horizontal.
    - Caméra : détection de posture sur le téléphone (MediaPipe, hors ligne), conseils à la voix. */
 "use strict";

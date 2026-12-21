@@ -39,7 +39,7 @@ async function ensureWeekly() {
   const lines = events.filter((e) => e.kind !== "cadeau" && e.kind !== "message_lu").slice(-80)
     .map((e) => `${e.created_at.slice(0, 10)} ${e.kind} ${JSON.stringify({ ...e.payload, snap: undefined })}`);
   const snap = [...events].reverse().find((e) => e.payload?.snap)?.payload.snap ?? {};
-  const prompt = `Tu es le coach de Damien dans Calldam, une appli de callisthénie (programme quotidien de 5 minutes sur parallettes : L-sit, puis tuck planche, puis full planche).
+  const prompt = `Tu es le coach de Damien dans calli-dami, une appli de callisthénie (programme quotidien de 5 minutes sur parallettes : L-sit, puis tuck planche, puis full planche).
 Voici son journal des 7 derniers jours (une ligne par événement : date, type, détails) :
 ${lines.join("\n")}
 État actuel : ${JSON.stringify(snap)}

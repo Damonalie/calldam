@@ -1,4 +1,4 @@
-/* Calldam : page coach de Thibaut */
+/* calli-dami : page coach de Thibaut */
 "use strict";
 const URL_COACH = CONFIG.analyseUrl.replace("analyse-posture", "coach");
 const KEY = "calldam.coach";

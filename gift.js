@@ -1,4 +1,4 @@
-/* Calldam : déballage du cadeau au premier lancement.
+/* calli-dami : déballage du cadeau au premier lancement.
    Étapes : rubans → papier → boîte qui résiste (5 pompes) → ouverture → photos du matériel → Joyeux Noël. */
 "use strict";
 
@@ -576,7 +576,7 @@ function drawOpen() {
       ${boxSVG({ wrapped: false, bow: false, rh: false, rv: false, glow: true })}
       <div class="app-ico"><svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="aig" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#9b7fe6"/><stop offset="1" stop-color="#4a2fa8"/></linearGradient></defs>
         <rect width="64" height="64" rx="15" fill="url(#aig)"/><path d="M32 10 Q34 30 54 32 Q34 34 32 54 Q30 34 10 32 Q30 30 32 10Z" fill="#fff"/><circle cx="49" cy="15" r="2" fill="#f3d27a"/><circle cx="15" cy="50" r="1.5" fill="#f3d27a"/></svg>
-        <b>Calldam</b></div>
+        <b>calli-dami</b></div>
     </div>`, `<p class="g-hint center reveal">Ton programme était dans la boîte.</p><button class="btn reveal" id="g-next">Découvrir</button>`);
   sfx.unlock();
   gsfx.whoosh();

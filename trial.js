@@ -1,4 +1,4 @@
-/* Calldam : mode essai, ouvert depuis la page coach (index.html?sandbox&try=…).
+/* calli-dami : mode essai, ouvert depuis la page coach (index.html?sandbox&try=…).
    Données séparées de celles de Damien, aucun événement envoyé au journal. */
 "use strict";
 

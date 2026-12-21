@@ -613,7 +613,7 @@ async function fillGallery() {
   g.querySelectorAll("[data-g]").forEach((b) => (b.onclick = () => showPhoto(items[+b.dataset.g], galUrls[+b.dataset.g])));
 }
 function showPhoto(it, url) {
-  const name = `calldam-${it.date}-${it.label.toLowerCase().normalize("NFD").replace(/[^a-z0-9]+/g, "-")}.jpg`;
+  const name = `calli-dami-${it.date}-${it.label.toLowerCase().normalize("NFD").replace(/[^a-z0-9]+/g, "-")}.jpg`;
   const file = new File([it.blob], name, { type: "image/jpeg" });
   const canShare = navigator.canShare && navigator.canShare({ files: [file] });
   openOverlay(`<div class="runner-top"><span class="kicker">${esc(it.label)} · ${fmtDate(it.date)}</span><button class="icon-btn" id="x">${icon("close")}</button></div>
@@ -622,7 +622,7 @@ function showPhoto(it, url) {
       ${canShare ? `<button class="btn" id="g-sh">${icon("share")} Partager</button>` : ""}</div>`);
   $("#x").onclick = closeOverlay;
   const sh = $("#g-sh");
-  if (sh) sh.onclick = () => navigator.share({ files: [file], title: "Calldam", text: `${it.label} · ${fmtDate(it.date)}` }).catch(() => {});
+  if (sh) sh.onclick = () => navigator.share({ files: [file], title: "calli-dami", text: `${it.label} · ${fmtDate(it.date)}` }).catch(() => {});
 }
 
 /* ============================================================
@@ -700,7 +700,7 @@ function openLetter(id) {
   sfx.success();
   openOverlay(`<div class="runner-top"><span class="kicker">Message de ${esc(msgFrom(id))}</span><button class="icon-btn" id="x">${icon("close")}</button></div>
     <div class="letter"><div class="env">${ENVELOPE}</div><h2 class="center">${esc(msgTitle(id))}</h2>
-    <div class="letter-body">${esc(m.body).replace(/\n/g, "<br>")}</div><p class="from">${esc(/^w\d+$/.test(id) ? "Ton coach Calldam" : CONFIG.giftFrom)}</p></div>`,
+    <div class="letter-body">${esc(m.body).replace(/\n/g, "<br>")}</div><p class="from">${esc(/^w\d+$/.test(id) ? "Ton coach calli-dami" : CONFIG.giftFrom)}</p></div>`,
     `<button class="btn" id="btn-letter-ok">Merci !</button>`);
   if (/^w\d+$/.test(id)) setTimeout(() => say(m.body), 700);
   $("#x").onclick = closeOverlay;
@@ -1540,7 +1540,7 @@ function openSettings() {
       <button class="btn" id="s-restore" style="margin-top:.6dvh">Restaurer ce code</button></div>`,
     `<button class="btn ghost" id="s-test">Tester les sons et la voix</button>
     <button class="btn ghost" id="s-reset" style="color:var(--warn)">Tout effacer et recommencer</button>
-    <p class="tiny muted center" style="margin:.6dvh 0 0">Calldam · du L-sit à la full planche</p>`);
+    <p class="tiny muted center" style="margin:.6dvh 0 0">calli-dami · du L-sit à la full planche</p>`);
   $("#x").onclick = closeOverlay;
   $("#s-sound").onchange = (e) => { state.settings.sound = e.target.checked; save(); };
   $("#s-voice").onchange = (e) => { state.settings.voice = e.target.checked; save(); };
