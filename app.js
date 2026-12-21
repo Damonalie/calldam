@@ -211,7 +211,7 @@ function advance() {
   }
 }
 
-function completeSession(s, { feeling, repeat = false, results = null }) {
+function completeSession(s, { feeling, repeat = false, results = null, certified = false }) {
   const now = new Date();
   state.activity[today()] = true;
   const extra = s.type === "X" || doneToday();
@@ -225,6 +225,7 @@ function completeSession(s, { feeling, repeat = false, results = null }) {
     const passed = s.stage.tests.every((t) => (results[t.ex] || 0) >= t.target);
     outcome = passed ? "passed" : "failed";
     entry.passed = passed;
+    if (certified) entry.certified = true;
     if (passed) state.stagePassed[s.stage.id] = today();
     if (!s.maintenance) {
       if (s.early) {
@@ -244,7 +245,7 @@ function completeSession(s, { feeling, repeat = false, results = null }) {
   save();
   checkBadges();
   logEvent(s.type === "T" ? "test" : s.type === "X" ? "express" : s.type === "R" ? "repos" : "seance",
-    { type: s.type, feeling, results: results || undefined, passed: entry.passed, early: s.early || undefined, stage_num: s.stageIndex + 1, stage_title: s.stage.title });
+    { type: s.type, feeling, results: results || undefined, passed: entry.passed, certified: entry.certified || undefined, early: s.early || undefined, stage_num: s.stageIndex + 1, stage_title: s.stage.title });
   if (outcome === "passed") syncMessages();
   return outcome;
 }
@@ -283,6 +284,7 @@ function badgeProgress(id) {
     case "early_test": return { cur: 0, target: 1, text: "Réussis un test avant la date prévue" };
     case "express": { const c = state.history.filter((h) => h.kind === "X").length; return { cur: Math.min(c, 5), target: 5, text: `Encore ${5 - Math.min(c, 5)} séances express` }; }
     case "photo_ok": return { cur: 0, target: 1, text: "Fais valider une posture par Claude en photo" };
+    case "certified": return { cur: 0, target: 1, text: "Réussis un test de palier avec l'aide « Caméra » activée" };
     default:
       if (id.startsWith("stage_")) {
         const i = STAGES.findIndex((s) => "stage_" + s.id === id);
@@ -315,6 +317,7 @@ function checkBadges() {
   give("early_test", state.history.some((h) => h.early && h.passed));
   give("express", state.history.filter((h) => h.kind === "X").length >= 5);
   for (const s of STAGES) give("stage_" + s.id, !!state.stagePassed[s.id]);
+  give("certified", state.history.some((h) => h.certified && h.passed));
   give("photo_ok", Object.values(state.photos).some((p) => p.passed && p.source === "claude"));
   if (got.length) {
     save();
@@ -962,7 +965,7 @@ function progressView() {
       ${recs ? `<div class="recs">${recs}</div>` : `<div class="recs ghost">${["lsit", "lean", "tuck", "adv", "straddle", "full"].map((k) => `<div class="rec"><div class="mini">${figureSVG(EXERCISES[k].pose)}</div><div class="n">${esc(EXERCISES[k].name)}</div><b>–</b></div>`).join("")}</div>
         <p class="tiny muted" style="margin:.8dvh 0 0">Tes meilleures tenues s'afficheront ici au fil des séances.</p>`}
       ${lastTest ? `<div class="kicker" style="margin-top:1.2dvh">Dernier test · ${fmtDate(lastTest.date)}</div>
-        <p class="small" style="margin:0">${esc(STAGES[lastTest.stage].title)} : ${Object.entries(lastTest.results).map(([k, v]) => `${esc(EXERCISES[k].name)} ${v} s`).join(", ")} ${lastTest.passed ? icon("check","inl") : "· à retenter"}</p>` : ""}
+        <p class="small" style="margin:0">${esc(STAGES[lastTest.stage].title)} : ${Object.entries(lastTest.results).map(([k, v]) => `${esc(EXERCISES[k].name)} ${v} s`).join(", ")} ${lastTest.passed ? icon("check","inl") : "· à retenter"}${lastTest.certified ? ` <span class="cert-tag">vérifié</span>` : ""}</p>` : ""}
       ${photos ? `<div class="kicker" style="margin-top:1.2dvh">Tests photo</div><div class="thumbs">${photos}</div>` : ""}
       ${letters ? `<div class="kicker" style="margin-top:1.2dvh">Messages</div><div class="row letters">${letters}</div>` : ""}
     </div>`;
@@ -1297,13 +1300,14 @@ function bindRunner() {
 function endSession(feeling, repeat) {
   const day = RUN.day;
   const results = day.type === "T" ? RUN.results : null;
+  const certified = !!RUN.certified;
   if (results) for (const [ex, v] of Object.entries(results)) {
     if (v > (state.records[ex] || 0) && state.records[ex]) logEvent("record", { ex, name: EXERCISES[ex].name, value: v });
     state.records[ex] = Math.max(state.records[ex] || 0, v);
   }
   RUN = null;
   keepAwake(false);
-  const outcome = completeSession(day, { feeling, repeat, results });
+  const outcome = completeSession(day, { feeling, repeat, results, certified });
   if (outcome === "passed" && day.stage.photo && !(state.photos[day.stage.photo] && state.photos[day.stage.photo].passed)) {
     openPhoto(day.stage.photo);
   } else {

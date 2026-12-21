@@ -280,6 +280,7 @@ const MILESTONES = {
 };
 
 const BADGES = [
+  { id: "certified", cat: "special", icon: "g:check", name: "Certifié", desc: "Réussir un test de palier certifié par la caméra" },
   { id: "first", cat: "special", icon: "1", name: "Premier pas", desc: "Faire la première séance" },
   { id: "streak7", cat: "streak", icon: "7", name: "Une semaine", desc: "7 jours d'affilée" },
   { id: "streak21", cat: "streak", icon: "21", name: "Habitude", desc: "21 jours d'affilée" },

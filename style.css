@@ -529,3 +529,8 @@ a.btn { text-decoration: none; }
 /* Audit Z Flip */
 .app-ico b { white-space: nowrap; font-size: 1.05rem; }
 .runner-fig.sm { flex: 1; height: auto; max-height: 26dvh; }
+.certified, .cert-tag { color: var(--sun); font-weight: 700; display: inline-flex; align-items: center; gap: 6px; justify-content: center; width: 100%; }
+.cert-tag { width: auto; font-size: .75rem; text-transform: uppercase; letter-spacing: .06em; border: 1px solid var(--sun); border-radius: 8px; padding: 0 6px; }
+.runner-nose { flex: 1; min-height: 20dvh; margin: .5dvh 0; }
+#rep-n { display: inline-block; color: var(--sun); }
+#rep-n.bump { animation: pop .35s cubic-bezier(.2, 1.6, .4, 1); }

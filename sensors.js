@@ -16,9 +16,21 @@ const SENSOR_RULES = {
   straddle: { arms: true, torso: 12, line: true },
   full: { arms: true, torso: 12, line: true, legs: true },
   tuckFL: { arms: true, torso: 20 },
+  hollow: { hollow: true },
+  hang: { hang: true },
+  support: { arms: true, upright: true },
+};
+// Répétitions : comptage par angle (caméra) ou par tap du nez
+const REP_RULES = {
+  pseudo: { cam: "elbow", closed: 105, open: 150, nose: true },
+  scap: { nose: true },
+  legRaise: { cam: "hip", closed: 115, open: 155 },
+  kneeRaise: { cam: "hip", closed: 100, open: 150 },
+  lyingLegRaise: { cam: "hip", closed: 115, open: 155 },
+  compression: { cam: "lift" },
 };
 const TILT_EX = new Set(["lsit", "tuck", "adv", "oneLeg", "straddle", "full", "tuckFL", "lean", "straddleLean"]);
-const SENS = { mode: "off", stream: null, video: null, canvas: null, raf: 0, model: null, loading: false, tilt: null, last: {}, lastSay: 0, goodSince: 0, praised: false, bad: null, badSince: 0, beep: 0 };
+const SENS = { rep: null, mode: "off", stream: null, video: null, canvas: null, raf: 0, model: null, loading: false, tilt: null, last: {}, lastSay: 0, goodSince: 0, praised: false, bad: null, badSince: 0, beep: 0 };
 
 let poseModel = null;
 async function loadPose(status) {
@@ -32,11 +44,12 @@ async function loadPose(status) {
   return poseModel;
 }
 
-const sensorEx = () => { const st = RUN && stepAt(RUN.i); return st && st.b.kind !== "reps" ? st.b.ex : null; };
+const sensorEx = () => { const st = RUN && stepAt(RUN.i); return st ? st.b.ex : null; };
 const sensorActivePhase = () => RUN && ["hold", "testRun"].includes(RUN.phase);
-const camPhases = ["prep", "hold", "testReady", "testRun", "testRest", "rest"];
+const camPhases = ["prep", "hold", "testReady", "testRun", "testRest", "rest", "reps"];
 function sensorEligible(ex, mode) {
   if (!ex) return false;
+  if (RUN && RUN.phase === "reps") return mode === "cam" && !!(REP_RULES[ex] && REP_RULES[ex].cam);
   return mode === "cam" ? !!SENSOR_RULES[ex] : mode === "tilt" ? TILT_EX.has(ex) : false;
 }
 
@@ -79,6 +92,10 @@ function sensorAfterRender() {
   const ex = sensorEx();
   if (RUN.phase === "finish") {
     sensorStop();
+    if (RUN.day.type === "T" && RUN.certified) {
+      const h = $("#overlay h1");
+      if (h) h.insertAdjacentHTML("afterend", `<p class="center certified">${icon("check")} Test certifié par la caméra</p>`);
+    }
     const s = RUN.sens;
     if (s && s.total > 20) {
       const pct = Math.round((s.ok / s.total) * 100);
@@ -94,7 +111,17 @@ function sensorAfterRender() {
       document.querySelectorAll("[data-sens]").forEach((b) => (b.onclick = () => sensorSetMode(b.dataset.sens)));
     }
   }
-  if (!sensorEligible(ex, mode)) { if (mode === "cam" && !camPhases.includes(RUN.phase)) sensorStop(); return; }
+  if (RUN.phase === "reps") {
+    repsAfterRender(ex);
+    if (repMode(ex) === "cam") return camRun(ex);
+    if (SENS.stream) sensorStop();
+    return;
+  }
+  if (!sensorEligible(ex, mode)) {
+    const keepForReps = RUN.phase === "rest" && REP_RULES[ex] && repMode(ex) === "cam";
+    if (SENS.stream && !keepForReps && !(mode === "cam" && camPhases.includes(RUN.phase) && SENSOR_RULES[ex])) sensorStop();
+    return;
+  }
   if (mode === "tilt") return tiltRun(ex);
   if (mode === "cam" && camPhases.includes(RUN.phase)) camRun(ex);
 }
@@ -149,7 +176,7 @@ async function camRun(ex) {
   $(".live-mirror", fig).append(SENS.video, SENS.canvas);
   if (SENS.video.srcObject && SENS.video.paused) SENS.video.play().catch(() => {});
   SENS.ex = ex;
-  if (sensorActivePhase()) { RUN.sens = RUN.sens || { ok: 0, total: 0, kind: "cam" }; SENS.goodSince = 0; SENS.praised = false; SENS.bad = null; }
+  if (sensorActivePhase()) { RUN.sens = RUN.sens || { ok: 0, total: 0, kind: "cam" }; SENS.goodSince = 0; SENS.praised = false; SENS.bad = null; SENS.testGood = 0; }
   const cue = (t, cls = "") => { SENS.cue = t; const c = $("#live-cue"); if (c) { c.textContent = t; c.className = "live-cue " + cls; } };
   if (SENS.stream || SENS.loading) return;
   SENS.loading = true;
@@ -183,7 +210,7 @@ function slope(a, b, W, H) {
 }
 
 function judge(L, ex, W, H) {
-  const r = SENSOR_RULES[ex];
+  const r = SENSOR_RULES[ex] || {};
   const vis = (i) => L[i].visibility ?? 1;
   const side = vis(11) + vis(13) + vis(15) + vis(23) >= vis(12) + vis(14) + vis(16) + vis(24) ? 0 : 1;
   const [S, E, Wr, Hp, K, A] = (side ? [12, 14, 16, 24, 26, 28] : [11, 13, 15, 23, 25, 27]).map((i) => L[i]);
@@ -202,6 +229,17 @@ function judge(L, ex, W, H) {
   }
   if (r.legs && vis(idx[4]) > 0.4 && vis(idx[5]) > 0.4 && poseAngle(Hp, K, A, W, H) < 160) issues.push("Tends les jambes");
   if (r.lsit && vis(idx[5]) > 0.4) { const sl = slope(Hp, A, W, H); if (sl < -12) issues.push("Lève les jambes"); }
+  if (r.hollow && vis(idx[5]) > 0.4) {
+    // Allongé : épaules et pieds décollés, corps en banane
+    if (S.y > Hp.y - 0.01) issues.push("Décolle les épaules");
+    else if (A.y > Hp.y - 0.005) issues.push("Décolle les pieds");
+    else if (poseAngle(S, Hp, A, W, H) < 125) issues.push("Allonge-toi plus, jambes plus basses");
+  }
+  if (r.hang) {
+    if (vis(idx[1]) > 0.4 && vis(idx[2]) > 0.4 && poseAngle(S, E, Wr, W, H) < 155) issues.push("Bras tendus, laisse-toi pendre");
+    else if (Wr.y > S.y) issues.push("Accroche-toi à la barre");
+  }
+  if (r.upright && Math.abs(slope(S, Hp, W, H)) < 60) issues.push("Reste droit au-dessus des mains");
   return { msg: issues[0] || "", pts: [S, E, Wr, Hp, K, A], ok: !issues.length };
 }
 
@@ -219,6 +257,12 @@ function camLoop(cue) {
     try { res = SENS.model.detectForVideo(v, performance.now()); } catch { return; }
     g.clearRect(0, 0, W, H);
     const L = res && res.landmarks && res.landmarks[0];
+    if (RUN.phase === "reps") {
+      if (!L) { cue("Je ne te vois pas", "ko"); return; }
+      const t = repCam(L, W, H);
+      cue(t, t === "Vas-y" ? "ok" : "");
+      return;
+    }
     const active = sensorActivePhase() && !RUN.paused;
     if (!L) { cue(active ? "Je ne te vois pas" : "Place-toi dans l'image", "ko"); return; }
     const j = judge(L, SENS.ex, W, H);
@@ -229,6 +273,16 @@ function camLoop(cue) {
     if (!active) { cue(j.unseen ? j.msg : "Prêt quand tu veux", j.unseen ? "ko" : ""); return; }
     RUN.sens.total++;
     const now = Date.now();
+    if (RUN.phase === "testRun") {
+      RUN.certified = true;
+      if (j.ok) SENS.testGood = now;
+      else if (SENS.testGood && now - SENS.testGood > 900 && now - RUN.t0 > 1500) {
+        SENS.testGood = 0;
+        const stop = $("#btn-sw-stop");
+        if (stop) { cue("Posture cassée : chrono arrêté", "ko"); say("Posture cassée, chrono arrêté"); stop.click(); }
+        return;
+      }
+    }
     if (j.ok) {
       RUN.sens.ok++;
       SENS.bad = null;
@@ -243,4 +297,92 @@ function camLoop(cue) {
     }
   };
   loop();
+}
+
+/* ---------- Répétitions : caméra ou tap du nez ---------- */
+function repModes(ex) {
+  const r = REP_RULES[ex];
+  if (!r) return [];
+  return [["off", "Je compte"], ...(r.cam ? [["cam", "Caméra"]] : []), ...(r.nose ? [["nose", "Nez"]] : [])];
+}
+function repMode(ex) {
+  const m = (state.settings.repMode || {})[ex] || "off";
+  return repModes(ex).some(([k]) => k === m) ? m : "off";
+}
+function repSetMode(ex, m) {
+  state.settings.repMode = { ...(state.settings.repMode || {}), [ex]: m };
+  if (RUN) RUN.repCount = null;
+  save();
+  if (m !== "cam") sensorStop();
+  renderRunner();
+}
+function repsAfterRender(ex) {
+  const st = stepAt(RUN.i);
+  const modes = repModes(ex);
+  if (!modes.length) return;
+  const m = repMode(ex);
+  RUN.repCount = RUN.repCount && RUN.repCount.i === RUN.i ? RUN.repCount : { i: RUN.i, n: 0, mode: m };
+  RUN.repCount.mode = m;
+  const target = st.b.value;
+  const btn = $("#btn-reps");
+  if (btn) btn.insertAdjacentHTML("beforebegin", `<div class="sens-pick"><div class="row" style="gap:6px">${modes.map(([k, l]) => `<button class="chip ${m === k ? "on" : ""}" data-rep="${k}">${l}</button>`).join("")}</div>
+    <p class="tiny muted" style="margin:.5dvh 0 0">${m === "cam" ? "Téléphone debout à 2 m, de profil : chaque répétition complète est comptée." : m === "nose" ? "Téléphone sous ton visage : touche l'écran avec le nez à chaque répétition." : "Compte toi-même, puis touche « Fait »."}</p></div>`);
+  document.querySelectorAll("[data-rep]").forEach((b) => (b.onclick = () => repSetMode(ex, b.dataset.rep)));
+  const tm = $("#overlay .timer.small");
+  if (m !== "off" && tm) tm.innerHTML = `<span id="rep-n">${RUN.repCount.n}</span> / ${target}`;
+  if (m === "nose") {
+    const fig = $("#overlay .runner-fig");
+    if (fig) {
+      fig.outerHTML = `<button class="nose-target runner-nose" id="rep-tap"><span>Le nez ici</span></button>`;
+      let last = 0;
+      $("#rep-tap").addEventListener("pointerdown", (e) => {
+        e.preventDefault();
+        const now = Date.now();
+        if (now - last < 650) return;
+        last = now;
+        e.currentTarget.classList.remove("hit"); void e.currentTarget.offsetWidth; e.currentTarget.classList.add("hit");
+        repHit();
+      });
+    }
+  }
+}
+function repHit() {
+  if (!RUN || RUN.phase !== "reps" || !RUN.repCount) return;
+  const st = stepAt(RUN.i);
+  RUN.repCount.n++;
+  const n = RUN.repCount.n;
+  const el = $("#rep-n");
+  if (el) { el.textContent = n; el.classList.remove("bump"); void el.offsetWidth; el.classList.add("bump"); }
+  sfx.rep();
+  buzz(20);
+  if (n >= st.b.value) {
+    RUN.verified = (RUN.verified || 0) + 1;
+    RUN.repCount = null;
+    say(pick(LINES.holdEnd));
+    setTimeout(() => { if (RUN && RUN.phase === "reps") afterSet(); }, 500);
+  } else if (st.b.value - n <= 3) say(String(st.b.value - n === 1 ? "Dernière !" : st.b.value - n));
+}
+function repCam(L, W, H) {
+  const ex = SENS.ex, r = REP_RULES[ex];
+  if (!r || !r.cam || !RUN.repCount) return "";
+  const vis = (i) => L[i].visibility ?? 1;
+  const left = vis(11) + vis(13) + vis(23) + vis(25) >= vis(12) + vis(14) + vis(24) + vis(26);
+  const [S, E, Wr, Hp, K, A] = (left ? [11, 13, 15, 23, 25, 27] : [12, 14, 16, 24, 26, 28]).map((i) => L[i]);
+  const rc = RUN.repCount;
+  let v;
+  if (r.cam === "elbow") v = poseAngle(S, E, Wr, W, H);
+  else if (r.cam === "hip") v = poseAngle(S, Hp, K, W, H);
+  else {
+    // Compression : on suit la hauteur des chevilles par rapport à leur position au sol
+    const torso = Math.hypot((S.x - Hp.x) * W, (S.y - Hp.y) * H) || 1;
+    rc.floor = rc.floor == null ? A.y : Math.max(rc.floor, A.y);
+    const lift = ((rc.floor - A.y) * H) / torso;
+    v = 180 - lift * 300; // lift 0.15 du buste ≈ 135
+    r.closed = 140; r.open = 168;
+  }
+  rc.ema = rc.ema == null ? v : rc.ema * 0.55 + v * 0.45;
+  if (!rc.st && rc.ema > r.open) rc.st = "open";
+  else if (rc.st === "open" && rc.ema < r.closed) { rc.st = "closed"; bell(72, 0, 0.1, 0.05); }
+  else if (rc.st === "closed" && rc.ema > r.open) { rc.st = "open"; repHit(); }
+  return rc.st ? (rc.st === "open" ? "Vas-y" : "Reviens") : "Mets-toi en position de départ";
 }
