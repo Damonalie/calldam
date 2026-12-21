@@ -330,8 +330,8 @@ let medalUid = 0;
 const MEDAL_COLORS = {
   stage: ["#a78bfa", "#5b34c9"],
   record: ["#f6dc8f", "#c28a2c"],
-  streak: ["#f0a3dc", "#8a4fd6"],
-  special: ["#9fb6ff", "#4d4fcf"],
+  streak: ["#ffe27a", "#e0a51c"],
+  special: ["#c4b0ff", "#6a4bc4"],
 };
 function medalSVG(b, unlocked) {
   const id = "m" + medalUid++;
@@ -513,7 +513,7 @@ function makeStars() {
   let sparkles = "";
   for (let i = 0; i < 9; i++) {
     const x = (rnd() * 92 + 4).toFixed(1), y = (rnd() * 70 + 3).toFixed(1), s = (3 + rnd() * 4).toFixed(1);
-    sparkles += `<svg x="${x}%" y="${y}%" overflow="visible"><path class="tw" style="animation-delay:${(rnd() * 4).toFixed(2)}s" d="M0 -${s} Q0.6 -0.6 ${s} 0 Q0.6 0.6 0 ${s} Q-0.6 0.6 -${s} 0 Q-0.6 -0.6 0 -${s} Z" fill="rgba(var(--star),.85)"/></svg>`;
+    sparkles += `<svg x="${x}%" y="${y}%" overflow="visible"><path class="tw" style="animation-delay:${(rnd() * 4).toFixed(2)}s" d="M0 -${s} Q0.6 -0.6 ${s} 0 Q0.6 0.6 0 ${s} Q-0.6 0.6 -${s} 0 Q-0.6 -0.6 0 -${s} Z" fill="${i % 3 === 0 ? "var(--sun)" : "rgba(var(--star),.85)"}"/></svg>`;
   }
   const d = document.createElement("div");
   d.className = "stars";
@@ -753,7 +753,7 @@ function todayView() {
   let html = `
     <div class="stats">
       <div class="stat"><b>${Math.min(state.pos.stage + 1, STAGES.length)}<small style="font-size:.6em;color:var(--muted)">/${STAGES.length}</small></b><span>palier</span></div>
-      <div class="stat"><b>${st}${onVacation() ? icon("pause","inl") : ""}</b><span>jour${st > 1 ? "s" : ""} de série</span></div>
+      <div class="stat sun"><b>${st}${onVacation() ? icon("pause","inl") : ""}</b><span>jour${st > 1 ? "s" : ""} de série</span></div>
       <div class="stat"><b>${nb}</b><span>badge${nb > 1 ? "s" : ""}</span></div>
     </div>`;
 
@@ -951,7 +951,7 @@ function progressView() {
     <div class="stats">
       <div class="stat"><b>${done}/${STAGES.length}</b><span>paliers</span></div>
       <div class="stat"><b>${n}</b><span>séances</span></div>
-      <div class="stat"><b>${bestStreak()}</b><span>meilleure série</span></div>
+      <div class="stat sun"><b>${bestStreak()}</b><span>meilleure série</span></div>
     </div>
     <div class="card" style="flex:none">
       <div class="kicker">4 dernières semaines · série actuelle ${st} j</div>
@@ -1549,8 +1549,23 @@ function openSettings() {
         <button class="btn" id="s-restore" style="margin-top:.6dvh">Restaurer ce code</button></div></div>
     </div>`,
     `<button class="btn ghost" id="s-reset" style="color:var(--warn)">Tout effacer et recommencer</button>
-    <p class="tiny muted center" style="margin:.6dvh 0 0">calli-dami · du L-sit à la full planche</p>`);
+    <div class="set-foot"><span class="tiny muted">calli-dami · du L-sit à la full planche</span><button class="coach-btn" id="s-coach" aria-label="Espace coach">${icon("lock")}</button></div>
+    <div id="s-coach-box" class="coach-box" hidden><input type="password" id="s-code" placeholder="Code coach" autocomplete="off"><button class="btn" id="s-code-go">Entrer</button></div>`);
   $("#x").onclick = closeOverlay;
+  $("#s-coach").onclick = () => { const bx = $("#s-coach-box"); bx.hidden = !bx.hidden; if (!bx.hidden) $("#s-code").focus(); };
+  const coachGo = async () => {
+    const code = $("#s-code").value.trim();
+    if (!code) return;
+    $("#s-code-go").disabled = true;
+    try {
+      const r = await coachCall({ action: "admin_get", code });
+      if (r.error) throw new Error(r.error);
+      localStorage.setItem("calldam.coach", code);
+      location.href = "coach.html";
+    } catch { toast("Code incorrect"); $("#s-code-go").disabled = false; }
+  };
+  $("#s-code-go").onclick = coachGo;
+  $("#s-code").onkeydown = (e) => { if (e.key === "Enter") coachGo(); };
   $("#s-sound").onchange = (e) => { state.settings.sound = e.target.checked; save(); };
   $("#s-voice").onchange = (e) => { state.settings.voice = e.target.checked; save(); };
   $("#s-vac").onchange = (e) => { setVacation(e.target.checked); };
@@ -1584,15 +1599,6 @@ function openSettings() {
    ============================================================ */
 
 $("#btn-settings").innerHTML = icon("sliders");
-// Accès coach caché : appui long sur le logo
-(() => {
-  const b = $("#brand");
-  let t = 0;
-  const cancel = () => clearTimeout(t);
-  b.addEventListener("pointerdown", () => { t = setTimeout(() => { buzz(40); location.href = "coach.html"; }, 900); });
-  ["pointerup", "pointerleave", "pointercancel"].forEach((e) => b.addEventListener(e, cancel));
-  b.addEventListener("contextmenu", (e) => e.preventDefault());
-})();
 document.querySelectorAll("[data-icon]").forEach((el) => (el.innerHTML = icon(el.dataset.icon)));
 makeStars();
 updateFlex();

@@ -12,6 +12,8 @@
   --warn: #b8642a;
   --warn-soft: #fbefe5;
   --gold: #c99a3e;
+  --sun: #d39a00;
+  --sun-soft: #fff4cf;
   --star: 106, 75, 196;
   --radius: 16px;
   --spark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 1Q13 11 23 12Q13 13 12 23Q11 13 1 12Q11 11 12 1Z'/%3E%3C/svg%3E");
@@ -36,6 +38,8 @@
     --warn: #f0a868;
     --warn-soft: #3a2a20;
     --gold: #e6c06e;
+    --sun: #ffd54a;
+    --sun-soft: #3a3218;
     --star: 220, 210, 255;
   }
 }
@@ -322,7 +326,7 @@ body.flexmode .zone-bottom .cues, body.flexmode .zone-bottom .next-up { font-siz
 /* Déballage du cadeau */
 body.gifting {
   --text: #f1ecff; --muted: #b9b0d6; --accent: #c3aefc; --accent-2: #8e6cf0; --on-accent: #16112a;
-  --card: rgba(36, 28, 64, .78); --line: #3d3460; --accent-soft: #2c2350; --star: 235, 225, 255; --gold: #e9c46e;
+  --card: rgba(36, 28, 64, .78); --line: #3d3460; --accent-soft: #2c2350; --star: 235, 225, 255; --gold: #e9c46e; --sun: #ffd54a; --sun-soft: #3a3218;
   background: radial-gradient(130% 80% at 50% 10%, #33236a, #160f2c 55%, #0b0816) fixed;
   color-scheme: dark;
 }
@@ -501,3 +505,27 @@ a.btn { text-decoration: none; }
   .cues { font-size: 1.08rem; }
   .cues li { margin-bottom: .8dvh; }
 }
+.set-foot { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: .6dvh; }
+.coach-btn { background: none; border: 0; padding: 4px; color: var(--muted); opacity: .55; font-size: .95rem; display: inline-flex; }
+.coach-box { display: flex; gap: 8px; margin-top: .8dvh; }
+.coach-box input { flex: 1; min-width: 0; font: inherit; color: var(--text); background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 0 12px; }
+.coach-box .btn { width: auto; padding: 1.2dvh 18px; margin: 0; }
+
+/* Touches de jaune (Damien aime le violet et le jaune) */
+.brand svg { color: var(--sun); }
+.stat.sun b { color: var(--sun); }
+.progress-bar > span, .runner-progress span.on, .tear-bar span { background: linear-gradient(90deg, var(--accent), var(--sun)); }
+.phase.go { color: var(--sun); }
+.tabs button.active .ti { color: var(--sun); }
+.stepper .node.current { border-color: var(--sun); color: var(--sun); box-shadow: 0 0 0 4px var(--sun-soft); }
+.day.current { border-color: var(--sun); }
+.day.test::after { background: var(--sun); }
+.steps li::before, .g-points li::before { background: var(--sun); }
+.calendar span.on { background: linear-gradient(135deg, var(--accent), var(--sun)); }
+.verdict.ok, .sens-sum, .ic.inl { color: var(--sun); }
+.card.accent .banner .ic, .ban-ic { color: var(--sun); }
+.btn { box-shadow: 0 4px 14px rgba(var(--star), .22), inset 0 -2px 0 rgba(255, 213, 74, .35); }
+.g-count { color: var(--sun); }
+/* Audit Z Flip */
+.app-ico b { white-space: nowrap; font-size: 1.05rem; }
+.runner-fig.sm { flex: 1; height: auto; max-height: 26dvh; }

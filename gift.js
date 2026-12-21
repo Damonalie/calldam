@@ -299,7 +299,7 @@ const HAND = `<svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="18" cy="16
 
 /* ---------- 2. Le papier à déchirer ---------- */
 function drawPaper() {
-  giftFrame("Déchire le papier !", "Frotte et arrache l'emballage avec le doigt.",
+  giftFrame("Déchire le papier !", "Frotte et arrache l'emballage avec le doigt.",
     `<div class="box-holder">${boxSVG({ wrapped: false, bow: false, rh: false, rv: false })}<canvas class="paper-canvas"></canvas>
       <div class="hand hand-tear">${HAND}</div></div>`,
     `<div class="tear-bar"><span></span></div>`);
@@ -432,7 +432,7 @@ function drawBox() {
   };
 }
 function showResist() {
-  $(".g-title", GIFT).textContent = "Elle résiste !";
+  $(".g-title", GIFT).textContent = "Elle résiste !";
   $(".g-hint", GIFT).textContent = "Il va te falloir un peu de force : fais 5 pompes pour l'ouvrir.";
   const box = $(".box-holder", GIFT);
   box.classList.add("small");
@@ -554,12 +554,12 @@ async function pushupCamera() {
     if (vis(side[0]) < 0.4 || vis(side[1]) < 0.4 || vis(side[2]) < 0.4) { status("Mets-toi de profil : bras bien visible."); return; }
     const a = angle(s, e, w, W, H);
     ema = ema == null ? a : ema * 0.55 + a * 0.45;
-    if (phase === null && ema > 145) { phase = "up"; status("C'est parti ! Descends…"); }
+    if (phase === null && ema > 145) { phase = "up"; status("C'est parti ! Descends…"); }
     else if (phase === "up" && ema < 105) { phase = "down"; status("…et remonte !"); bell(72, 0, 0.12, 0.06); }
     else if (phase === "down" && ema > 145) {
       phase = "up";
       n++;
-      status(n < 5 ? "Encore !" : "Bravo !");
+      status(n < 5 ? "Encore !" : "Bravo !");
       repDone(n);
       if (n >= 5) { alive = false; cancelAnimationFrame(raf); if (stream) stream.getTracks().forEach((t) => t.stop()); }
     }
@@ -571,7 +571,7 @@ async function pushupCamera() {
 function drawOpen() {
   let rays = "";
   for (let i = 0; i < 18; i++) rays += `<path d="M150 150 L${150 + 260 * Math.cos((i * 20 - 4) * Math.PI / 180)} ${150 + 260 * Math.sin((i * 20 - 4) * Math.PI / 180)} L${150 + 260 * Math.cos((i * 20 + 4) * Math.PI / 180)} ${150 + 260 * Math.sin((i * 20 + 4) * Math.PI / 180)}Z" fill="#ffe9a8" opacity="${i % 2 ? .12 : .2}"/>`;
-  giftFrame("Elle s'ouvre !", "", `<div class="box-holder opening">
+  giftFrame("Elle s'ouvre !", "", `<div class="box-holder opening">
       <svg class="rays" viewBox="0 0 300 300" aria-hidden="true">${rays}</svg>
       ${boxSVG({ wrapped: false, bow: false, rh: false, rv: false, glow: true })}
       <div class="app-ico"><svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="aig" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#9b7fe6"/><stop offset="1" stop-color="#4a2fa8"/></linearGradient></defs>

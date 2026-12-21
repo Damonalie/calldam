@@ -48,6 +48,7 @@ const ICON_PATHS = {
   mute: '<path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><path d="M3 3l18 18"/>',
   download: '<path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/>',
   share: '<path d="M12 15V4M7.5 8.5L12 4l4.5 4.5M6 12v7.5h12V12"/>',
+  lock: '<rect x="5" y="11" width="14" height="9.5" rx="2.2"/><path d="M8.5 11V8a3.5 3.5 0 017 0v3"/>',
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
   pause: '<path d="M9 5v14M15 5v14"/>',
   play: '<path d="M8 5l11 7-11 7z" fill="currentColor"/>',
