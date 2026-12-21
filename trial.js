@@ -7,6 +7,7 @@
   const t = new URLSearchParams(location.search).get("try");
   const flag = document.createElement("div");
   flag.className = "sandbox-flag";
+  document.body.classList.add("sandbox");
   flag.textContent = "Mode essai";
   document.body.appendChild(flag);
   if (SIM) { simPanel(flag); return; }

@@ -591,3 +591,6 @@ a.btn { text-decoration: none; }
 .sound-gate .btn { width: 100%; }
 .sound-gate .btn.ghost { color: #f1ecff; }
 .sound-gate .btn.sun { background: #ffd54a; color: #2a1d00; }
+
+/* Mode essai : le badge du haut ne doit pas chevaucher les titres du cadeau */
+body.sandbox .gift-screen { top: calc(30px + var(--safe-t)); }
