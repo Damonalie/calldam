@@ -554,3 +554,13 @@ a.btn { text-decoration: none; }
 .cd-next { margin: 0; text-align: center; color: var(--muted); font-size: .92rem; }
 
 .cd-hints:has(.cd-hint:nth-child(3)) .cd-hint { font-size: .95rem; padding: .8dvh 12px; }
+
+/* Simulation (mode essai) */
+.sim-btn { position: fixed; z-index: 60; left: 10px; bottom: calc(74px + var(--safe-b)); width: 42px; height: 42px; border-radius: 50%; border: 0; padding: 0; background: #e9c46e; color: #2a1d00; font-size: 1.15rem; display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 14px rgba(0,0,0,.3); }
+.sim-box { position: fixed; z-index: 61; left: 10px; right: 10px; bottom: calc(124px + var(--safe-b)); max-width: 420px; padding: 12px; border-radius: 16px; background: rgba(28, 20, 54, .96); color: #f1ecff; box-shadow: 0 10px 30px rgba(0,0,0,.4); font-size: .85rem; }
+.sim-box[hidden] { display: none; }
+.sim-now { margin: 0 0 6px; line-height: 1.35; } .sim-now span { color: #c9bdf0; font-size: .8rem; }
+.sim-l { margin: 8px 0 4px; font-size: .7rem; text-transform: uppercase; letter-spacing: .08em; color: #ffd54a; }
+.sim-row { display: flex; gap: 6px; margin-top: 4px; }
+.sim-row button { flex: 1; font: inherit; font-size: .8rem; padding: 8px 4px; border-radius: 10px; border: 1px solid rgba(255,255,255,.16); background: rgba(255,255,255,.08); color: inherit; }
+.sim-row button.warn { color: #ff9c8a; } .sim-row button.ghost { opacity: .8; }

@@ -5,7 +5,17 @@
    ============================================================ */
 
 const SANDBOX = new URLSearchParams(location.search).has("sandbox"); // mode essai (page coach) : données séparées
-const STORE_KEY = SANDBOX ? "calldam.sandbox" : "calldam.v2";
+// Simulation jour après jour (mode essai) : profil séparé et horloge décalée
+const SIM = SANDBOX && new URLSearchParams(location.search).has("sim");
+if (SIM) {
+  const RealDate = Date;
+  window.__simOff = +localStorage.getItem("calldam.sim.offset") || 0;
+  window.Date = class extends RealDate {
+    constructor(...a) { if (a.length) super(...a); else super(RealDate.now() + window.__simOff); }
+    static now() { return RealDate.now() + window.__simOff; }
+  };
+}
+const STORE_KEY = SIM ? "calldam.sim" : SANDBOX ? "calldam.sandbox" : "calldam.v2";
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];

@@ -203,7 +203,7 @@ function makeSnow() {
 let cdTimer = 0;
 function countdownActive(q) {
   if (q.get("try") === "countdown") return true;
-  if (SANDBOX || q.has("gift")) return false;
+  if ((SANDBOX && !SIM) || q.has("gift")) return false;
   return CONFIG.unlockAt && Date.now() < new Date(CONFIG.unlockAt).getTime();
 }
 function drawCountdown() {

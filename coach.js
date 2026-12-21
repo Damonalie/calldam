@@ -78,6 +78,7 @@ async function load() {
 }
 
 const TRIES = [
+  ["sim", "Simulation jour après jour", "avance le temps, séances et tests auto"],
   ["countdown", "Compte à rebours", "avant le 25 à minuit"], ["gift", "Cadeau complet", "rubans, papier, pompes, ouverture"], ["paper", "Papier à déchirer", ""], ["pushups", "5 pompes", "caméra ou nez"],
   ["open", "Ouverture de la boîte", ""], ["equip", "Photo du matériel", "vérifiée par Claude"], ["noel", "Joyeux Noël", "message et principe"],
   ["session", "Séance guidée", "chrono, voix, sons"], ["reps", "Répétitions comptées", "caméra ou nez"], ["express", "Séance express", "2 minutes"], ["test", "Test de palier", "chrono, certifié si caméra"],
@@ -85,7 +86,7 @@ const TRIES = [
   ["badges", "Badges", "gains et galerie"], ["letter", "Messages", "Noël et mot du coach"], ["gallery", "Galerie photos", ""],
   ["vacation", "Mode vacances", ""], ["voice", "Sons et voix", "réglages"],
 ];
-$("#tries").innerHTML = TRIES.map(([k, t, d]) => `<a href="./?sandbox&try=${k}" target="_blank" rel="noopener"><b>Essayer</b>${esc(t)}${d ? `<br><span class="small muted">${esc(d)}</span>` : ""}</a>`).join("");
+$("#tries").innerHTML = TRIES.map(([k, t, d]) => `<a href="./?sandbox&${k === "sim" ? "sim" : "try=" + k}" target="_blank" rel="noopener"><b>Essayer</b>${esc(t)}${d ? `<br><span class="small muted">${esc(d)}</span>` : ""}</a>`).join("");
 
 $("#go").onclick = async () => {
   code = $("#code").value.trim();

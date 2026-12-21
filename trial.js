@@ -9,6 +9,7 @@
   flag.className = "sandbox-flag";
   flag.textContent = "Mode essai";
   document.body.appendChild(flag);
+  if (SIM) { simPanel(flag); return; }
   if (!t) return;
 
   const fresh = (patch = {}) => {
@@ -55,3 +56,77 @@
   };
   if (TRIES[t]) setTimeout(TRIES[t], 0);
 })();
+
+/* ---------- Simulation jour après jour ---------- */
+function simPanel(flag) {
+  const DAY = 86400000;
+  const RealNow = () => Date.now() - window.__simOff;
+  const setNow = (ms) => { window.__simOff = ms - RealNow(); localStorage.setItem("calldam.sim.offset", String(window.__simOff)); };
+  const reload = () => location.reload();
+  const fmt = (d) => d.toLocaleString("fr-FR", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  flag.textContent = "Simu · " + new Date().toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
+
+  // Fait la séance du jour sans passer par l'écran guidé
+  const doSession = (feeling) => {
+    if (!state.startedAt || doneToday() || finished()) return false;
+    const s = todaySession();
+    if (s.type === "T") return doTest(true, feeling);
+    completeSession(s, { feeling });
+    return true;
+  };
+  const doTest = (pass, feeling = "ok") => {
+    if (!state.startedAt || finished()) return false;
+    let s = todaySession();
+    if (s.type !== "T") s = sessionAt(state.pos, { early: true });
+    const results = {};
+    for (const x of s.stage.tests) results[x.ex] = pass ? x.target + 2 : Math.max(1, Math.round(x.target * 0.6));
+    for (const [ex, v] of Object.entries(results)) state.records[ex] = Math.max(state.records[ex] || 0, v);
+    completeSession(s, { feeling, results });
+    return true;
+  };
+  const nextDay = (n = 1) => { const d = new Date(Date.now() + n * DAY); d.setHours(18, 0, 0, 0); setNow(d.getTime()); };
+  const preXmas = (iso) => { localStorage.removeItem("calldam.sim"); setNow(new Date(iso).getTime()); reload(); };
+
+  const btn = document.createElement("button");
+  btn.className = "sim-btn"; btn.innerHTML = icon("sliders"); btn.setAttribute("aria-label", "Simulation");
+  const box = document.createElement("div");
+  box.className = "sim-box"; box.hidden = true;
+  document.body.append(btn, box);
+  const draw = () => {
+    const st = STAGES[Math.min(state.pos.stage, STAGES.length - 1)];
+    const where = !state.startedAt ? "Cadeau pas encore ouvert"
+      : finished() ? "Programme terminé"
+      : `Palier ${state.pos.stage + 1} · ${esc(st.title)}<br>Semaine ${state.pos.week + 1}, jour ${state.pos.day} · ${esc(todaySession().title)}${doneToday() ? " (faite)" : ""}`;
+    box.innerHTML = `<p class="sim-now"><b>${esc(fmt(new Date()))}</b><br><span>${where}</span></p>
+      <p class="sim-l">Séance du jour</p>
+      <div class="sim-row"><button data-a="easy">Facile</button><button data-a="ok">Bien</button><button data-a="hard">Trop dur</button></div>
+      <p class="sim-l">Test du palier</p>
+      <div class="sim-row"><button data-a="pass">Réussi</button><button data-a="fail">Raté</button></div>
+      <p class="sim-l">Avancer le temps</p>
+      <div class="sim-row"><button data-a="d1">Jour suivant</button><button data-a="w1">+7 j avec séances</button></div>
+      <p class="sim-l">Avant Noël (repart de zéro)</p>
+      <div class="sim-row"><button data-a="x23">23 déc.</button><button data-a="x24">24 déc. 18 h</button><button data-a="x25">Minuit le 25</button></div>
+      <div class="sim-row"><button data-a="now" class="ghost">Revenir à aujourd'hui</button><button data-a="reset" class="warn">Réinitialiser</button></div>`;
+  };
+  btn.onclick = (e) => { e.stopPropagation(); draw(); box.hidden = !box.hidden; };
+  box.addEventListener("pointerdown", (e) => e.stopPropagation());
+  box.onclick = (e) => {
+    const a = e.target.closest("button")?.dataset.a;
+    if (!a) return;
+    if (["easy", "ok", "hard"].includes(a)) {
+      if (!doSession(a)) { toast(!state.startedAt ? "Ouvre d'abord le cadeau" : "Séance déjà faite aujourd'hui"); return; }
+      render(); draw(); toast("Séance notée"); return;
+    }
+    if (a === "pass" || a === "fail") {
+      if (!doTest(a === "pass")) { toast("Ouvre d'abord le cadeau"); return; }
+      render(); draw(); toast(a === "pass" ? "Test réussi" : "Test raté"); return;
+    }
+    if (a === "d1") { nextDay(1); reload(); }
+    if (a === "w1") { for (let i = 0; i < 7; i++) { doSession("ok"); nextDay(1); } save(); reload(); }
+    if (a === "x23") preXmas("2026-12-23T09:00:00+01:00");
+    if (a === "x24") preXmas("2026-12-24T18:00:00+01:00");
+    if (a === "x25") preXmas("2026-12-24T23:59:45+01:00");
+    if (a === "now") { localStorage.removeItem("calldam.sim.offset"); reload(); }
+    if (a === "reset") { localStorage.removeItem("calldam.sim"); localStorage.removeItem("calldam.sim.offset"); reload(); }
+  };
+}
