@@ -32,12 +32,15 @@
     .ev time { color: var(--muted); flex: none; width: 92px; font-variant-numeric: tabular-nums; }
     .err { color: var(--warn); }
     [hidden] { display: none !important; }
+    .tries { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+    .tries a { display: block; text-decoration: none; color: var(--text); background: var(--soft); border-radius: 12px; padding: 10px 12px; font-size: .92rem; }
+    .tries a b { display: block; color: var(--accent); }
   </style>
 </head>
 <body>
 <main>
   <h1>Calldam · Coach</h1>
-  <p class="muted" style="margin:0">Suivi de Damien et messages cachés.</p>
+  <p class="muted" style="margin:0">Suivi de Damien et messages cachés · <a href="./" style="color:var(--accent)">ouvrir l'appli</a></p>
 
   <section class="card" id="login">
     <h2>Code d'accès</h2>
@@ -57,6 +60,12 @@
       <h2>Messages cachés</h2>
       <p class="small muted">« Noël » s'affiche à l'ouverture du cadeau. Les autres se débloquent quand Damien valide le palier. Un message vide n'existe pas pour lui.</p>
       <div id="msgs"></div>
+    </section>
+
+    <section class="card">
+      <h2>Mode essai</h2>
+      <p class="small muted">Teste chaque fonction sans toucher aux données de Damien : l'essai s'ouvre dans un onglet séparé, avec sa propre progression, et n'écrit rien dans le journal. L'analyse photo appelle vraiment Claude (25 analyses par jour au maximum).</p>
+      <div class="tries" id="tries"></div>
     </section>
 
     <section class="card">

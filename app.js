@@ -4,7 +4,8 @@
    État et stockage
    ============================================================ */
 
-const STORE_KEY = "calldam.v2";
+const SANDBOX = new URLSearchParams(location.search).has("sandbox"); // mode essai (page coach) : données séparées
+const STORE_KEY = SANDBOX ? "calldam.sandbox" : "calldam.v2";
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
@@ -103,7 +104,7 @@ const PHASE1_WEEKS = STAGES.filter((s) => s.phase === 1).reduce((a, s) => a + s.
    Construction des séances
    ============================================================ */
 
-const DAY_LETTERS = { A: "Planche", B: "Barre et gainage", C: "Mixte", T: "Test", R: "Repos actif", X: "Séance express" };
+const DAY_LETTERS = { A: "Figure du palier", B: "Barre et gainage", C: "Séance mixte", T: "Test", R: "Repos actif", X: "Séance express" };
 
 function dayType(pos) {
   const st = STAGES[pos.stage];
@@ -153,7 +154,7 @@ function sessionAt(pos = state.pos, { early = false } = {}) {
     pos: p, stage: st, stageIndex: p.stage, type, early, maintenance,
     blocks: adaptBlocks(raw),
     consolidation: !maintenance && p.week >= st.plannedWeeks,
-    title: type === "T" ? `Test : ${st.title}` : DAY_LETTERS[type],
+    title: type === "T" ? `Test : ${st.title}` : type === "A" ? st.title : DAY_LETTERS[type],
   };
 }
 const todaySession = () => sessionAt(state.pos, { early: state.earlyTest });
@@ -550,10 +551,78 @@ function render() {
   document.body.classList.toggle("home", home);
   $("#tabs").hidden = !state.startedAt;
   if (!state.startedAt) { v.innerHTML = ""; if (typeof giftShow === "function") giftShow(); return; }
+  if (typeof giftHide === "function") giftHide();
   if (tab === "today") { v.innerHTML = todayView(); bindToday(); }
   else if (tab === "program") { v.innerHTML = programView(); bindProgram(); }
   else if (tab === "progress") { v.innerHTML = progressView(); v.querySelectorAll("[data-msg]").forEach((b) => (b.onclick = () => openLetter(b.dataset.msg))); }
+  else if (tab === "gallery") { v.innerHTML = galleryView(); fillGallery(); }
   else { v.innerHTML = badgesView(); bindBadges(); }
+}
+
+
+/* ============================================================
+   Galerie : les photos prises dans l'appli, gardées sur le téléphone
+   ============================================================ */
+
+let gdbP = null;
+function gdb() {
+  return gdbP || (gdbP = new Promise((res, rej) => {
+    const r = indexedDB.open(SANDBOX ? "calldam-sandbox" : "calldam", 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("photos", { keyPath: "id" });
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  }));
+}
+async function galleryAdd({ label, dataUrl, verdict = "", kind = "" }) {
+  try {
+    const blob = await (await fetch(dataUrl)).blob();
+    const db = await gdb();
+    await new Promise((res, rej) => {
+      const tx = db.transaction("photos", "readwrite");
+      tx.objectStore("photos").put({ id: String(Date.now()), at: new Date().toISOString(), date: today(), label, verdict, kind, blob });
+      tx.oncomplete = res; tx.onerror = () => rej(tx.error);
+    });
+  } catch {}
+}
+async function galleryAll() {
+  try {
+    const db = await gdb();
+    return await new Promise((res, rej) => {
+      const r = db.transaction("photos").objectStore("photos").getAll();
+      r.onsuccess = () => res(r.result.sort((a, b) => (a.id < b.id ? 1 : -1)));
+      r.onerror = () => rej(r.error);
+    });
+  } catch { return []; }
+}
+let galUrls = [];
+function galleryView() {
+  return `<div class="collection-head"><h1 style="margin:0">Galerie</h1><span class="muted small" id="gal-n"></span></div>
+    <p class="small muted" style="margin:0;flex:none">Tes photos de posture et de matériel. Elles restent sur ton téléphone.</p>
+    <div class="gal-grid" id="gal"><div class="spinner"></div></div>`;
+}
+async function fillGallery() {
+  const items = await galleryAll();
+  const g = $("#gal");
+  if (!g || tab !== "gallery") return;
+  galUrls.forEach((u) => URL.revokeObjectURL(u));
+  galUrls = items.map((it) => URL.createObjectURL(it.blob));
+  $("#gal-n").textContent = items.length ? `${items.length} photo${items.length > 1 ? "s" : ""}` : "";
+  g.innerHTML = items.length
+    ? items.map((it, i) => `<button class="gal-cell" data-g="${i}"><img src="${galUrls[i]}" alt=""><span><b>${esc(it.label)}</b>${fmtDate(it.date)}${it.verdict ? ` · ${esc(it.verdict)}` : ""}</span></button>`).join("")
+    : `<div class="gal-empty">${icon("gallery")}<p>Tes photos apparaîtront ici : matériel, tests de posture aux paliers clés…</p></div>`;
+  g.querySelectorAll("[data-g]").forEach((b) => (b.onclick = () => showPhoto(items[+b.dataset.g], galUrls[+b.dataset.g])));
+}
+function showPhoto(it, url) {
+  const name = `calldam-${it.date}-${it.label.toLowerCase().normalize("NFD").replace(/[^a-z0-9]+/g, "-")}.jpg`;
+  const file = new File([it.blob], name, { type: "image/jpeg" });
+  const canShare = navigator.canShare && navigator.canShare({ files: [file] });
+  openOverlay(`<div class="runner-top"><span class="kicker">${esc(it.label)} · ${fmtDate(it.date)}</span><button class="icon-btn" id="x">${icon("close")}</button></div>
+    <img class="photo-preview" src="${url}" alt="">${it.verdict ? `<p class="center small muted" style="margin:.8dvh 0 0">${esc(it.verdict)}</p>` : ""}`,
+    `<div class="row"><a class="btn secondary" id="g-dl" href="${url}" download="${name}">${icon("download")} Télécharger</a>
+      ${canShare ? `<button class="btn" id="g-sh">${icon("share")} Partager</button>` : ""}</div>`);
+  $("#x").onclick = closeOverlay;
+  const sh = $("#g-sh");
+  if (sh) sh.onclick = () => navigator.share({ files: [file], title: "Calldam", text: `${it.label} · ${fmtDate(it.date)}` }).catch(() => {});
 }
 
 /* ============================================================
@@ -581,7 +650,7 @@ function snapshot() {
   return snap;
 }
 function logEvent(kind, data = {}) {
-  if (!COACH_URL) return;
+  if (!COACH_URL || SANDBOX) return;
   try {
     fetch(COACH_URL, {
       method: "POST", keepalive: true,
@@ -718,8 +787,8 @@ function todayView() {
       ${blockList(s.blocks)}
       <div class="push">
         ${s.type !== "R" && s.type !== "T" ? equipChips() : ""}
-        <button class="btn" id="btn-go" style="margin-top:1dvh">${doneToday() ? "Refaire une séance" : "Commencer la séance"}</button>
-        <div class="row" style="margin-top:.6dvh">
+        <button class="btn" id="btn-go" style="margin-top:1.6dvh">${doneToday() ? "Refaire une séance" : "Commencer la séance"}</button>
+        <div class="row today-more">
           ${s.type === "R" && !doneToday() ? `<button class="btn ghost" id="btn-rest-done">Repos fait</button>` : ""}
           ${!doneToday() && s.type !== "R" ? `<button class="btn ghost" id="btn-express">${icon("bolt")} Express 2 min</button>` : ""}
           ${!onVacation() ? `<button class="btn ghost" id="btn-vac-on">Vacances</button>` : ""}
@@ -728,7 +797,18 @@ function todayView() {
     </div>`;
   return html;
 }
+// Si la liste déborde (petit écran, bandeau affiché), on masque les derniers exercices
+function fitList() {
+  const ul = $("#view .card.grow .block-list");
+  if (!ul) return;
+  const items = [...ul.children];
+  let hidden = 0;
+  while (ul.scrollHeight > ul.clientHeight + 2 && items.length - hidden > 2) { items[items.length - 1 - hidden].hidden = true; hidden++; }
+  if (hidden) ul.insertAdjacentHTML("beforeend", `<li class="more">+ ${hidden} exercice${hidden > 1 ? "s" : ""}</li>`);
+  if (hidden && ul.scrollHeight > ul.clientHeight + 2) { items[items.length - 1 - hidden].hidden = true; ul.lastElementChild.textContent = `+ ${hidden + 1} exercices`; }
+}
 function bindToday() {
+  fitList();
   const on = (id, fn) => { const el = $("#" + id); if (el) el.onclick = fn; };
   on("btn-go", () => runSession(todaySession()));
   on("btn-rest-done", () => { completeSession(todaySession(), { feeling: "ok" }); sfx.rep(); render(); });
@@ -780,7 +860,7 @@ function programView() {
       return `<button class="${cls}" data-day="${d}">${t === "R" ? "–" : t}</button>`;
     }).join("");
     week = `<div class="kicker" style="margin-top:1dvh">Cette semaine</div><div class="days">${days}</div>
-      <p class="tiny muted" style="margin:.5dvh 0 0">A planche · B barre · C mixte · T test · – repos</p>`;
+      <p class="tiny muted" style="margin:.5dvh 0 0">A figure · B barre · C mixte · T test · – repos</p>`;
   }
   return `
     <div style="flex:none"><h1 style="margin-bottom:.2dvh">Programme</h1>
@@ -1384,6 +1464,7 @@ function storePhoto(entry) {
   state.photos[P.milestone] = Object.assign({ date: today(), thumb: P.thumb }, entry);
   save();
   logEvent("photo", { milestone: P.milestone, passed: !!entry.passed, source: entry.source, verdict: entry.verdict });
+  if (P.full) galleryAdd({ label: MILESTONES[P.milestone].title, dataUrl: P.full, verdict: entry.passed ? "Validée" : entry.verdict === "presque" ? "Presque" : "À retravailler", kind: "posture" });
   checkBadges();
 }
 
@@ -1452,8 +1533,8 @@ function openSettings() {
     <div class="setting"><span>Sons</span><input type="checkbox" id="s-sound" ${state.settings.sound ? "checked" : ""}></div>
     <div class="setting"><span>Voix${frVoice ? ` <span class="tiny muted">(${esc(frVoice.name)})</span>` : ""}</span><input type="checkbox" id="s-voice" ${state.settings.voice ? "checked" : ""}></div>
     <div class="setting"><span>Mode vacances <span class="tiny muted">(série en pause)</span></span><input type="checkbox" id="s-vac" ${onVacation() ? "checked" : ""}></div>
-    <div class="kicker" style="margin-top:1.5dvh">Sauvegarde</div>
-    <p class="small muted" style="margin:0 0 .6dvh">Ta progression reste sur ce téléphone. Pour changer d'appareil, copie le code et colle-le sur l'autre.</p>
+    <div class="kicker" style="margin-top:3dvh">Sauvegarde</div>
+    <p class="small muted" style="margin:.4dvh 0 1.8dvh;line-height:1.55">Ta progression reste sur ce téléphone. Pour changer d'appareil, copie le code et colle-le sur l'autre.</p>
     <div class="row"><button class="btn secondary" id="s-copy">Copier le code</button><button class="btn secondary" id="s-show">Restaurer</button></div>
     <div id="s-rest" hidden style="margin-top:.8dvh"><textarea id="s-import" placeholder="Colle ici un code de sauvegarde"></textarea>
       <button class="btn" id="s-restore" style="margin-top:.6dvh">Restaurer ce code</button></div>`,
@@ -1493,7 +1574,16 @@ function openSettings() {
    Démarrage
    ============================================================ */
 
-$("#btn-settings").innerHTML = icon("gear");
+$("#btn-settings").innerHTML = icon("sliders");
+// Accès coach caché : appui long sur le logo
+(() => {
+  const b = $("#brand");
+  let t = 0;
+  const cancel = () => clearTimeout(t);
+  b.addEventListener("pointerdown", () => { t = setTimeout(() => { buzz(40); location.href = "coach.html"; }, 900); });
+  ["pointerup", "pointerleave", "pointercancel"].forEach((e) => b.addEventListener(e, cancel));
+  b.addEventListener("contextmenu", (e) => e.preventDefault());
+})();
 document.querySelectorAll("[data-icon]").forEach((el) => (el.innerHTML = icon(el.dataset.icon)));
 makeStars();
 updateFlex();

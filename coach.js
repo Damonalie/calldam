@@ -77,6 +77,16 @@ async function load() {
     : `<p class="muted small">Rien pour l'instant.</p>`;
 }
 
+const TRIES = [
+  ["gift", "Cadeau complet", "rubans, papier, pompes, ouverture"], ["paper", "Papier à déchirer", ""], ["pushups", "5 pompes", "caméra ou nez"],
+  ["open", "Ouverture de la boîte", ""], ["equip", "Photo du matériel", "vérifiée par Claude"], ["noel", "Joyeux Noël", "message et principe"],
+  ["session", "Séance guidée", "chrono, voix, sons"], ["express", "Séance express", "2 minutes"], ["test", "Test de palier", "chrono en 3 essais"],
+  ["tilt", "Capteur dos", "accéléromètre"], ["cam", "Caméra posture", "corrections à la voix"], ["photo", "Analyse photo", "Claude juge la posture"],
+  ["badges", "Badges", "gains et galerie"], ["letter", "Messages", "Noël et mot du coach"], ["gallery", "Galerie photos", ""],
+  ["vacation", "Mode vacances", ""], ["voice", "Sons et voix", "réglages"],
+];
+$("#tries").innerHTML = TRIES.map(([k, t, d]) => `<a href="./?sandbox&try=${k}" target="_blank" rel="noopener"><b>Essayer</b>${esc(t)}${d ? `<br><span class="small muted">${esc(d)}</span>` : ""}</a>`).join("");
+
 $("#go").onclick = async () => {
   code = $("#code").value.trim();
   $("#login-err").textContent = "";

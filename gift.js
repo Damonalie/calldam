@@ -27,11 +27,24 @@ function giftShow() {
   document.body.classList.add("gifting");
   GIFT.hidden = false;
   if (!GIFT.dataset.snow) makeSnow();
+  noelSetup();
   giftDraw();
+}
+
+function giftHide() {
+  if (GIFT.hidden) return;
+  giftClean();
+  noelTeardown();
+  document.body.classList.remove("gifting");
+  GIFT.hidden = true;
+  GIFT.innerHTML = "";
+  delete GIFT.dataset.snow;
+  if (giftSnowLayer) { giftSnowLayer.remove(); giftSnowLayer = null; }
 }
 
 function giftFinish(silent = false) {
   giftClean();
+  noelTeardown();
   state.startedAt = new Date().toISOString();
   gst().step = "done";
   if (state.msgs.start) state.msgs.start.read = true;
@@ -51,6 +64,59 @@ function giftDraw() {
   giftClean();
   const s = gst().step;
   ({ ribbons: drawRibbons, paper: drawPaper, box: drawBox, open: drawOpen, equip: drawEquip, intro: drawIntro })[s]();
+}
+
+
+/* ---------- Musique : « Douce nuit » (Gruber, 1818, domaine public) en boîte à musique ---------- */
+const NOEL_BARS = (() => {
+  const n = { C: 72, D: 74, E: 76, F: 77, G: 79, A: 81, B: 83, c: 84, d: 86, e: 88, f: 89 };
+  const bar = (root, notes) => ({ root, notes: notes.split(" ").map((x) => [n[x[0]], +x.slice(1)]) });
+  return [
+    bar(48, "G3 A1 G2 E6"), bar(48, "G3 A1 G2 E6"), bar(43, "d4 d2 B6"), bar(48, "c4 c2 G6"),
+    bar(41, "A4 A2 c3 B1 A2"), bar(48, "G3 A1 G2 E6"), bar(41, "A4 A2 c3 B1 A2"), bar(48, "G3 A1 G2 E6"),
+    bar(43, "d4 d2 f3 d1 B2"), bar(48, "c6 e6"), bar(43, "c3 G1 E2 G3 F1 D2"), bar(48, "C12"),
+  ];
+})();
+const NOEL = { on: false, timer: 0, bar: 0, btn: null };
+const EIGHTH = 0.3;
+function musicBox(midi, at, dur, vol) {
+  bell(midi, at, dur, vol);
+  bell(midi + 24, at, dur * 0.35, vol * 0.12);
+}
+function noelTick() {
+  if (!NOEL.on) return;
+  const b = NOEL_BARS[NOEL.bar % NOEL_BARS.length];
+  let t = 0;
+  musicBox(b.root + 12, 0, 2.4, 0.05);
+  musicBox(b.root + 19, EIGHTH * 3, 1.6, 0.035);
+  for (const [m, len] of b.notes) { musicBox(m, t, Math.max(0.9, len * EIGHTH * 1.6), 0.11); t += len * EIGHTH; }
+  NOEL.bar++;
+  const pause = NOEL.bar % NOEL_BARS.length === 0 ? 2.5 : 0;
+  NOEL.timer = setTimeout(noelTick, (t + pause) * 1000);
+}
+function noelPlay(on) {
+  clearTimeout(NOEL.timer);
+  NOEL.on = on && state.settings.sound;
+  gst().music = on;
+  if (NOEL.btn) { NOEL.btn.innerHTML = icon(on ? "music" : "mute"); NOEL.btn.setAttribute("aria-label", on ? "Couper la musique" : "Mettre la musique"); }
+  if (NOEL.on) { sfx.unlock(); NOEL.bar = 0; noelTick(); }
+}
+function noelSetup() {
+  if (NOEL.btn) return;
+  NOEL.btn = document.createElement("button");
+  NOEL.btn.className = "noel-btn";
+  document.body.appendChild(NOEL.btn);
+  NOEL.btn.innerHTML = icon(gst().music === false ? "mute" : "music");
+  NOEL.btn.onclick = (e) => { e.stopPropagation(); noelPlay(!NOEL.on); };
+  // Le navigateur n'autorise le son qu'après un premier geste
+  const start = () => { if (gst().music !== false && !NOEL.on) noelPlay(true); };
+  GIFT.addEventListener("pointerdown", start, { once: true, capture: true });
+}
+function noelTeardown() {
+  clearTimeout(NOEL.timer);
+  NOEL.on = false;
+  if (NOEL.btn) NOEL.btn.remove();
+  NOEL.btn = null;
 }
 
 /* ---------- Sons : bruits filtrés pour rubans et papier ---------- */
@@ -605,8 +671,10 @@ async function checkEquip(k, file) {
   st.busy = false;
   if (netErr) {
     Object.assign(st, { ok: true, note: "Vérification impossible, je te fais confiance", trust: true });
+    galleryAdd({ label: EQUIP[k].name, dataUrl: full, verdict: "Matériel", kind: "equip" });
   } else if (data.verdict === "valide" || data.verdict === "presque") {
     Object.assign(st, { ok: true, note: data.summary || "Validé par Claude" });
+    galleryAdd({ label: EQUIP[k].name, dataUrl: full, verdict: "Matériel validé", kind: "equip" });
     sfx.success();
   } else {
     st.fails = (st.fails || 0) + 1;
