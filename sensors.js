@@ -29,6 +29,12 @@ const REP_RULES = {
   lyingLegRaise: { cam: "hip", closed: 115, open: 155 },
   compression: { cam: "lift" },
 };
+const HORIZONTAL_EX = new Set(["lean", "tuckAssist", "frog", "tuck", "adv", "oneLeg", "straddleLean", "straddle", "full", "tuckFL", "hollow"]);
+// Moyenne glissante des points du squelette (réduit le tremblement image par image)
+function smoothLm(prev, L, a = 0.35) {
+  if (!prev || prev.length !== L.length) return L.map((p) => ({ ...p, visibility: p.visibility ?? 1 }));
+  return L.map((p, i) => ({ x: prev[i].x + a * (p.x - prev[i].x), y: prev[i].y + a * (p.y - prev[i].y), z: p.z, visibility: prev[i].visibility + a * ((p.visibility ?? 1) - prev[i].visibility) }));
+}
 const TILT_EX = new Set(["lsit", "tuck", "adv", "oneLeg", "straddle", "full", "tuckFL", "lean", "straddleLean"]);
 const SENS = { rep: null, mode: "off", stream: null, video: null, canvas: null, raf: 0, model: null, loading: false, tilt: null, last: {}, lastSay: 0, goodSince: 0, praised: false, bad: null, badSince: 0, beep: 0 };
 
@@ -182,7 +188,7 @@ async function camRun(ex) {
   if (SENS.stream || SENS.loading) return;
   SENS.loading = true;
   try {
-    SENS.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: camFacing(), width: { ideal: 640 }, height: { ideal: 480 } }, audio: false });
+    SENS.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: camFacing(), width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
     SENS.video.srcObject = SENS.stream;
     await SENS.video.play().catch(() => {});
     SENS.model = await loadPose((t) => cue(t));
@@ -216,9 +222,19 @@ function judge(L, ex, W, H) {
   const side = vis(11) + vis(13) + vis(15) + vis(23) >= vis(12) + vis(14) + vis(16) + vis(24) ? 0 : 1;
   const [S, E, Wr, Hp, K, A] = (side ? [12, 14, 16, 24, 26, 28] : [11, 13, 15, 23, 25, 27]).map((i) => L[i]);
   const idx = side ? [12, 14, 16, 24, 26, 28] : [11, 13, 15, 23, 25, 27];
-  if (vis(idx[0]) < 0.4 || vis(idx[3]) < 0.4) return { msg: "Mets-toi de profil, en entier dans l'image", pts: [S, E, Wr, Hp, K, A], ok: false, unseen: true };
+  const pts = [S, E, Wr, Hp, K, A];
+  if (vis(idx[0]) < 0.5 || vis(idx[3]) < 0.5) return { msg: "Mets-toi de profil, en entier dans l'image", pts, ok: false, unseen: true };
+  // Ce que la règle doit voir : une partie hors champ n'est jamais comptée comme bonne
+  const need = new Set();
+  if (r.arms || r.hang) { need.add(1); need.add(2); }
+  if (r.line || r.lsit || r.hollow) need.add(5);
+  if (r.legs) { need.add(4); need.add(5); }
+  const off = (i) => vis(idx[i]) < 0.5 || L[idx[i]].x < 0.01 || L[idx[i]].x > 0.99 || L[idx[i]].y < 0.01 || L[idx[i]].y > 0.99;
+  if ((need.has(5) && off(5)) || (need.has(4) && off(4))) return { msg: "Recule : je ne vois pas tes pieds", pts, ok: false, unseen: true };
+  if (need.has(2) && off(2)) return { msg: "Recule : je ne vois pas tes mains", pts, ok: false, unseen: true };
+  if (need.has(1) && off(1)) return { msg: "Je ne vois pas ton bras : mets-toi bien de profil", pts, ok: false, unseen: true };
   const issues = [];
-  if (r.arms && vis(idx[1]) > 0.4 && vis(idx[2]) > 0.4 && poseAngle(S, E, Wr, W, H) < 155) issues.push("Tends les bras");
+  if (r.arms && poseAngle(S, E, Wr, W, H) < 150) issues.push("Tends les bras");
   if (r.torso) {
     const sl = slope(S, Hp, W, H); // >0 : hanches plus hautes que les épaules
     if (sl > r.torso) issues.push("Hanches trop hautes");
@@ -226,9 +242,9 @@ function judge(L, ex, W, H) {
   }
   if (r.line && vis(idx[5]) > 0.4) {
     const line = poseAngle(S, Hp, A, W, H);
-    if (line < 158) issues.push(Hp.y < Math.min(S.y, A.y) ? "Rentre le bassin, aligne-toi" : "Gaine, aligne ton corps");
+    if (line < 155) issues.push(Hp.y < Math.min(S.y, A.y) ? "Rentre le bassin, aligne-toi" : "Gaine, aligne ton corps");
   }
-  if (r.legs && vis(idx[4]) > 0.4 && vis(idx[5]) > 0.4 && poseAngle(Hp, K, A, W, H) < 160) issues.push("Tends les jambes");
+  if (r.legs && poseAngle(Hp, K, A, W, H) < 155) issues.push("Tends les jambes");
   if (r.lsit && vis(idx[5]) > 0.4) { const sl = slope(Hp, A, W, H); if (sl < -12) issues.push("Lève les jambes"); }
   if (r.hollow && vis(idx[5]) > 0.4) {
     // Allongé : épaules et pieds décollés, corps en banane
@@ -237,11 +253,11 @@ function judge(L, ex, W, H) {
     else if (poseAngle(S, Hp, A, W, H) < 125) issues.push("Allonge-toi plus, jambes plus basses");
   }
   if (r.hang) {
-    if (vis(idx[1]) > 0.4 && vis(idx[2]) > 0.4 && poseAngle(S, E, Wr, W, H) < 155) issues.push("Bras tendus, laisse-toi pendre");
+    if (poseAngle(S, E, Wr, W, H) < 150) issues.push("Bras tendus, laisse-toi pendre");
     else if (Wr.y > S.y) issues.push("Accroche-toi à la barre");
   }
   if (r.upright && Math.abs(slope(S, Hp, W, H)) < 60) issues.push("Reste droit au-dessus des mains");
-  return { msg: issues[0] || "", pts: [S, E, Wr, Hp, K, A], ok: !issues.length };
+  return { msg: issues[0] || "", pts, ok: !issues.length };
 }
 
 function camLoop(cue) {
@@ -266,14 +282,29 @@ function camLoop(cue) {
       return;
     }
     const active = sensorActivePhase() && !RUN.paused;
-    if (!L) { cue(active ? "Je ne te vois pas" : "Place-toi dans l'image", "ko"); return; }
-    const j = judge(L, SENS.ex, W, H);
+    if (!L) { SENS.sm = null; cue(active ? "Je ne te vois pas" : "Place-toi dans l'image", "ko"); if (active) RUN.sens.unseen = (RUN.sens.unseen || 0) + 1; return; }
+    // Lissage des points (~0,3 s) puis verdict stable : il doit tenir 0,4 s avant de changer
+    SENS.sm = smoothLm(SENS.sm, L);
+    const raw = judge(SENS.sm, SENS.ex, W, H);
+    const now0 = Date.now();
+    const key = raw.ok ? "ok" : raw.msg;
+    if (!SENS.v || SENS.v.key === key) { SENS.v = { key, j: raw }; SENS.pend = null; }
+    else if (!SENS.pend || SENS.pend.key !== key) SENS.pend = { key, since: now0 };
+    else if (now0 - SENS.pend.since > 400) { SENS.v = { key, j: raw }; SENS.pend = null; }
+    const j = { ...SENS.v.j, pts: raw.pts };
+    if (!active && raw.unseen === undefined && W < H && HORIZONTAL_EX.has(SENS.ex) && !SENS.tipShown) { SENS.tipShown = true; say("Astuce : pose le téléphone couché, je te verrai mieux"); }
     g.strokeStyle = j.ok ? "rgba(120,220,160,.95)" : "rgba(240,168,104,.95)";
     g.lineWidth = Math.max(4, W / 110); g.lineCap = "round"; g.lineJoin = "round";
     const [S, E, Wr, Hp, K, A] = j.pts;
     g.beginPath(); g.moveTo(Wr.x * W, Wr.y * H); g.lineTo(E.x * W, E.y * H); g.lineTo(S.x * W, S.y * H); g.lineTo(Hp.x * W, Hp.y * H); g.lineTo(K.x * W, K.y * H); g.lineTo(A.x * W, A.y * H); g.stroke();
-    if (!active) { cue(j.unseen ? j.msg : "Prêt quand tu veux", j.unseen ? "ko" : ""); return; }
-    RUN.sens.total++;
+    if (!active) {
+      cue(j.unseen ? j.msg : W < H && HORIZONTAL_EX.has(SENS.ex) ? "Prêt · astuce : téléphone couché" : "Prêt quand tu veux", j.unseen ? "ko" : "");
+      if (j.unseen && Date.now() - SENS.lastSay > 5000) { SENS.lastSay = Date.now(); say(j.msg); }
+      return;
+    }
+    // Hors champ : ni bon ni mauvais pour le %, mais jamais validé
+    if (j.unseen) RUN.sens.unseen = (RUN.sens.unseen || 0) + 1;
+    else RUN.sens.total++;
     const now = Date.now();
     if (RUN.phase === "testRun") {
       RUN.certified = true;
@@ -281,7 +312,8 @@ function camLoop(cue) {
       else if (SENS.testGood && now - SENS.testGood > 900 && now - RUN.t0 > 1500) {
         SENS.testGood = 0;
         const stop = $("#btn-sw-stop");
-        if (stop) { cue("Posture cassée : chrono arrêté", "ko"); say("Posture cassée, chrono arrêté"); stop.click(); }
+        const why = j.unseen ? "Je ne te vois plus" : "Posture cassée";
+        if (stop) { cue(why + " : chrono arrêté", "ko"); say(why + ", chrono arrêté"); stop.click(); }
         return;
       }
     }
@@ -295,7 +327,7 @@ function camLoop(cue) {
       SENS.goodSince = 0;
       cue(j.msg, "ko");
       if (SENS.bad !== j.msg) { SENS.bad = j.msg; SENS.badSince = now; }
-      if (!j.unseen && now - SENS.badSince > 900 && now - SENS.lastSay > 3500) { SENS.lastSay = now; say(j.msg); }
+      if (now - SENS.badSince > 900 && now - SENS.lastSay > 3500) { SENS.lastSay = now; say(j.msg); }
     }
   };
   loop();
@@ -359,6 +391,7 @@ function repHit() {
   buzz(20);
   if (n >= st.b.value) {
     RUN.verified = (RUN.verified || 0) + 1;
+    recordReps(st.b.ex, n, RUN.repCount.mode === "cam" ? "cam" : "nose");
     RUN.repCount = null;
     say(pick(LINES.holdEnd));
     setTimeout(() => { if (RUN && RUN.phase === "reps") afterSet(); }, 500);

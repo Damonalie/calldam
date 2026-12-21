@@ -23,11 +23,13 @@ const KINDS = {
   vacances_on: "Mode vacances activé", vacances_off: "Fin des vacances", cadeau: "Cadeau", compte_a_rebours: "A regardé le compte à rebours", materiel: "Matériel", message_lu: "Message lu", record: "Record",
 };
 const fmt = (d) => new Date(d).toLocaleString("fr-FR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+const extra = (p) => `${p.reps_total ? ` · ${p.reps_total} rép.${p.reps_verified ? ` (${p.reps_verified} vérifiées)` : ""}` : ""}${p.posture != null ? ` · posture ${p.posture} %` : ""}`;
 function describe(e) {
   const p = e.payload || {};
   switch (e.kind) {
-    case "test": return `Test ${p.passed ? "réussi" : "pas encore"}${p.results ? " · " + Object.entries(p.results).map(([k, v]) => `${EXERCISES[k] ? EXERCISES[k].name : k} ${v} s`).join(", ") : ""}`;
-    case "seance": return `Séance ${p.type || ""}${p.feeling ? " · ressenti " + ({ easy: "facile", ok: "correct", hard: "dur" }[p.feeling] || p.feeling) : ""}`;
+    case "test": return `Test ${p.passed ? "réussi" : "pas encore"}${p.results ? " · " + Object.entries(p.results).map(([k, v]) => `${EXERCISES[k] ? EXERCISES[k].name : k} ${v} s`).join(", ") : ""}${p.certified ? " · vérifié caméra" : ""}${extra(p)}`;
+    case "seance": return `Séance ${p.type || ""}${p.feeling ? " · ressenti " + ({ easy: "facile", ok: "correct", hard: "dur" }[p.feeling] || p.feeling) : ""}${extra(p)}`;
+    case "express": return `Séance express${extra(p)}`;
     case "badge": return `Badge : ${(p.ids || []).map((id) => (BADGES.find((b) => b.id === id) || {}).name || id).join(", ")}`;
     case "photo": return `Photo ${p.milestone} · ${p.passed ? "validée" : p.verdict || "à revoir"}`;
     case "cadeau": return `Cadeau : étape ${p.step}${p.n ? ` (${p.n} pompes)` : ""}`;
@@ -53,6 +55,8 @@ async function load() {
     [snap ? snap.sessions : "–", "séances au total"],
     [lastWeek, "séances sur 7 jours"],
     [snap ? snap.badges : "–", "badges"],
+    [snap && snap.reps_total ? snap.reps_total : "–", snap && snap.reps_total ? `répétitions · ${Math.round(((snap.reps_verified || 0) / snap.reps_total) * 100)} % vérifiées` : "répétitions"],
+    [snap && snap.posture_avg != null ? snap.posture_avg + " %" : "–", "posture (7 dernières)"],
   ].map(([b, s]) => `<div class="stat"><b>${esc(b)}</b><span>${esc(s)}</span></div>`).join("");
   $("#last").textContent = events.length ? `Dernière activité : ${fmt(events[0].created_at)} · ${describe(events[0])}` : "Aucune activité pour l'instant.";
 

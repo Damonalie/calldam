@@ -221,11 +221,31 @@ function advance() {
   }
 }
 
-function completeSession(s, { feeling, repeat = false, results = null, certified = false }) {
+/* ---------- Répétitions et posture enregistrées avec chaque séance ---------- */
+function recordReps(ex, n, by) {
+  if (!RUN || !n) return;
+  const r = (RUN.reps = RUN.reps || {});
+  const e = (r[ex] = r[ex] || { n: 0 });
+  e.n += n;
+  e[by] = (e[by] || 0) + n;
+}
+const repsTotal = (reps) => Object.values(reps || {}).reduce((a, e) => a + e.n, 0);
+const repsVerified = (reps) => Object.values(reps || {}).reduce((a, e) => a + (e.cam || 0) + (e.nose || 0), 0);
+function repStats() {
+  let t = 0, v = 0, cam = 0;
+  for (const h of state.history) { t += repsTotal(h.reps); v += repsVerified(h.reps); cam += Object.values(h.reps || {}).reduce((a, e) => a + (e.cam || 0), 0); }
+  return { t, v, cam };
+}
+const postureHist = (n = 14) => state.history.filter((h) => h.posture).slice(-n).map((h) => h.posture.pct);
+function postureAvg(n = 7) { const p = postureHist(n); return p.length ? Math.round(p.reduce((a, b) => a + b, 0) / p.length) : null; }
+
+function completeSession(s, { feeling, repeat = false, results = null, certified = false, reps = null, posture = null }) {
   const now = new Date();
   state.activity[today()] = true;
   const extra = s.type === "X" || doneToday();
   const entry = { date: today(), at: now.toISOString(), stage: s.stageIndex, week: s.pos.week, day: s.pos.day, kind: s.type, feeling, extra, early: s.early };
+  if (reps && repsTotal(reps)) entry.reps = reps;
+  if (posture) entry.posture = posture;
   let outcome = null;
 
   if (s.type === "X") {
@@ -255,7 +275,10 @@ function completeSession(s, { feeling, repeat = false, results = null, certified
   save();
   checkBadges();
   logEvent(s.type === "T" ? "test" : s.type === "X" ? "express" : s.type === "R" ? "repos" : "seance",
-    { type: s.type, feeling, results: results || undefined, passed: entry.passed, certified: entry.certified || undefined, early: s.early || undefined, stage_num: s.stageIndex + 1, stage_title: s.stage.title });
+    { type: s.type, feeling, results: results || undefined, passed: entry.passed, certified: entry.certified || undefined, early: s.early || undefined, stage_num: s.stageIndex + 1, stage_title: s.stage.title,
+      reps: entry.reps ? Object.fromEntries(Object.entries(entry.reps).map(([k, e]) => [k, e.n])) : undefined,
+      reps_total: entry.reps ? repsTotal(entry.reps) : undefined, reps_verified: entry.reps ? repsVerified(entry.reps) : undefined,
+      posture: entry.posture ? entry.posture.pct : undefined, posture_kind: entry.posture ? entry.posture.kind : undefined });
   if (outcome === "passed") syncMessages();
   return outcome;
 }
@@ -578,7 +601,7 @@ function render() {
   if (typeof giftHide === "function") giftHide();
   if (tab === "today") { v.innerHTML = todayView(); bindToday(); }
   else if (tab === "program") { v.innerHTML = programView(); bindProgram(); }
-  else if (tab === "progress") { v.innerHTML = progressView(); v.querySelectorAll("[data-msg]").forEach((b) => (b.onclick = () => openLetter(b.dataset.msg))); }
+  else if (tab === "progress") { v.innerHTML = progressView(); v.querySelectorAll("[data-msg]").forEach((b) => (b.onclick = () => openLetter(b.dataset.msg))); fitProgress(); }
   else if (tab === "gallery") { v.innerHTML = galleryView(); fillGallery(); }
   else { v.innerHTML = badgesView(); bindBadges(); }
 }
@@ -669,7 +692,9 @@ async function coachCall(body, ms = 8000) {
   } finally { clearTimeout(t); }
 }
 function snapshot() {
-  const snap = { stage: state.pos.stage, week: state.pos.week, day: state.pos.day, streak: streak(), sessions: sessionsDone(), badges: Object.keys(state.badges).length, vacation: onVacation() };
+  const rs = repStats();
+  const snap = { stage: state.pos.stage, week: state.pos.week, day: state.pos.day, streak: streak(), sessions: sessionsDone(), badges: Object.keys(state.badges).length, vacation: onVacation(),
+    reps_total: rs.t, reps_verified: rs.v, posture_avg: postureAvg() };
   try { snap.stage_title = STAGES[Math.min(state.pos.stage, STAGES.length - 1)].title; snap.next = todaySession().title; } catch {}
   return snap;
 }
@@ -962,6 +987,32 @@ function previewStage(i) {
   if (b) b.onclick = () => openPhoto(s.photo);
 }
 
+function repsBlock() {
+  const rs = repStats(), ph = postureHist();
+  if (!rs.t && !ph.length) return `<div class="kicker" style="margin-top:1.2dvh">Répétitions et posture</div>
+    <p class="tiny muted" style="margin:0">Compte tes répétitions avec la caméra ou le nez, et active la caméra posture : tout s'affichera ici.</p>`;
+  let spark = "";
+  if (ph.length > 1) {
+    const W = 100, H = 24, x = (i) => (i / (ph.length - 1)) * W, y = (v) => H - (v / 100) * H;
+    const d = ph.map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(1)} ${y(v).toFixed(1)}`).join(" ");
+    spark = `<svg class="pspark" viewBox="-2 -2 104 28" preserveAspectRatio="none" aria-hidden="true"><path d="${d}" fill="none" stroke="var(--sun)" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/></svg>`;
+  }
+  return `<div class="kicker" style="margin-top:1.2dvh">Répétitions et posture</div>
+    <div class="reps-line">
+      ${rs.t ? `<p class="small" style="margin:0"><b>${rs.t}</b> répétitions · <b>${Math.round((rs.v / rs.t) * 100)} %</b> vérifiées${rs.cam ? ` <span class="tiny muted">(dont ${rs.cam} à la caméra)</span>` : ""}</p>` : ""}
+      ${ph.length ? `<div class="posture-row"><span class="small">Posture <b>${ph[ph.length - 1]} %</b></span>${spark}</div>` : ""}
+    </div>`;
+}
+// Sans défilement : on retire les blocs secondaires si la carte déborde
+function fitProgress() {
+  const card = $("#view .card.grow");
+  if (!card) return;
+  for (const sel of [".thumbs", ".letters", ".recs.ghost + p"]) {
+    if (card.scrollHeight <= card.clientHeight + 2) return;
+    const el = $(sel, card);
+    if (el) { el.hidden = true; const k = el.previousElementSibling; if (k && k.classList.contains("kicker")) k.hidden = true; }
+  }
+}
 function progressView() {
   const st = streak();
   const n = sessionsDone();
@@ -998,6 +1049,7 @@ function progressView() {
         <p class="tiny muted" style="margin:.8dvh 0 0">Tes meilleures tenues s'afficheront ici au fil des séances.</p>`}
       ${lastTest ? `<div class="kicker" style="margin-top:1.2dvh">Dernier test · ${fmtDate(lastTest.date)}</div>
         <p class="small" style="margin:0">${esc(STAGES[lastTest.stage].title)} : ${Object.entries(lastTest.results).map(([k, v]) => `${esc(EXERCISES[k].name)} ${v} s`).join(", ")} ${lastTest.passed ? icon("check","inl") : "· à retenter"}${lastTest.certified ? ` <span class="cert-tag">vérifié</span>` : ""}</p>` : ""}
+      ${repsBlock()}
       ${photos ? `<div class="kicker" style="margin-top:1.2dvh">Tests photo</div><div class="thumbs">${photos}</div>` : ""}
       ${letters ? `<div class="kicker" style="margin-top:1.2dvh">Messages</div><div class="row letters">${letters}</div>` : ""}
     </div>`;
@@ -1298,7 +1350,7 @@ function bindRunner() {
   on("btn-intro-go", goFromIntro);
   on("btn-pause", togglePause);
   on("btn-skip", skip);
-  on("btn-reps", () => { sfx.rep(); afterSet(); });
+  on("btn-reps", () => { const st = stepAt(RUN.i); recordReps(st.b.ex, st.b.value, "self"); sfx.rep(); afterSet(); });
   on("btn-sw-start", startStopwatch);
   on("btn-sw-stop", () => {
     clearTick();
@@ -1333,13 +1385,17 @@ function endSession(feeling, repeat) {
   const day = RUN.day;
   const results = day.type === "T" ? RUN.results : null;
   const certified = !!RUN.certified;
+  const reps = RUN.reps || null;
+  const sens = RUN.sens;
+  // % de posture seulement si la caméra t'a vu au moins la moitié du temps
+  const posture = sens && sens.total > 20 && sens.total >= (sens.unseen || 0) ? { kind: sens.kind, pct: Math.round((sens.ok / sens.total) * 100) } : null;
   if (results) for (const [ex, v] of Object.entries(results)) {
     if (v > (state.records[ex] || 0) && state.records[ex]) logEvent("record", { ex, name: EXERCISES[ex].name, value: v });
     state.records[ex] = Math.max(state.records[ex] || 0, v);
   }
   RUN = null;
   keepAwake(false);
-  const outcome = completeSession(day, { feeling, repeat, results, certified });
+  const outcome = completeSession(day, { feeling, repeat, results, certified, reps, posture });
   if (outcome === "passed" && day.stage.photo && !(state.photos[day.stage.photo] && state.photos[day.stage.photo].passed)) {
     openPhoto(day.stage.photo);
   } else {

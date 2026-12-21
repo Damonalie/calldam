@@ -44,7 +44,7 @@ Voici son journal des 7 derniers jours (une ligne par événement : date, type, 
 ${lines.join("\n")}
 État actuel : ${JSON.stringify(snap)}
 
-Écris le « mot du coach » de la semaine : 3 à 4 phrases en français, en tutoyant, chaleureuses et concrètes. Appuie-toi sur ses vrais chiffres (régularité, tests, records, ressentis) et termine par un objectif simple pour la semaine qui vient. Si la semaine a été creuse, encourage sans culpabiliser.
+Écris le « mot du coach » de la semaine : 3 à 4 phrases en français, en tutoyant, chaleureuses et concrètes. Appuie-toi sur ses vrais chiffres (régularité, tests, records, ressentis, répétitions comptées, pourcentage de bonne posture vu par la caméra) et termine par un objectif simple pour la semaine qui vient. Si la semaine a été creuse, encourage sans culpabiliser.
 Le texte sera aussi lu à voix haute : pas d'émoji, pas de liste, pas de mise en forme, pas de signature.`;
   try {
     const res = await anthropic.messages.create({
@@ -91,6 +91,9 @@ async function status() {
     sessions: snap.sessions ?? 0,
     sessions_7d: evs.filter((e) => e.created_at >= since && SESSION_KINDS.includes(e.kind)).length,
     badges: snap.badges ?? 0,
+    reps_total: snap.reps_total ?? 0,
+    reps_verified_pct: snap.reps_total ? Math.round(((snap.reps_verified ?? 0) / snap.reps_total) * 100) : 0,
+    posture_pct: snap.posture_avg ?? null,
     vacation: !!snap.vacation,
     next_session: snap.next ?? "",
     done_today: !!lastSession && parisDay(new Date(lastSession.created_at)) === today,

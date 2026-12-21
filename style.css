@@ -594,3 +594,7 @@ a.btn { text-decoration: none; }
 
 /* Mode essai : le badge du haut ne doit pas chevaucher les titres du cadeau */
 body.sandbox .gift-screen { top: calc(30px + var(--safe-t)); }
+
+.reps-line { display: flex; flex-direction: column; gap: .4dvh; }
+.posture-row { display: flex; align-items: center; gap: 10px; }
+.posture-row .pspark { flex: 1 1 0; min-width: 0; height: 3.2dvh; min-height: 18px; }
