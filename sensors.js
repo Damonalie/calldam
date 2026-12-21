@@ -1,5 +1,6 @@
 /* calli-dami : aides en direct pendant les tenues.
-   - Capteur dos : le téléphone posé à plat sur le bas du dos (ou les cuisses en L-sit) bipe quand c'est horizontal.
+   - Capteur jambes : en L-sit, le téléphone posé à plat sur les cuisses bipe quand les jambes sont à l'horizontale.
+     (Pas sur le dos : trop de risque de faire tomber le téléphone.)
    - Caméra : détection de posture sur le téléphone (MediaPipe, hors ligne), conseils à la voix. */
 "use strict";
 
@@ -35,7 +36,7 @@ function smoothLm(prev, L, a = 0.35) {
   if (!prev || prev.length !== L.length) return L.map((p) => ({ ...p, visibility: p.visibility ?? 1 }));
   return L.map((p, i) => ({ x: prev[i].x + a * (p.x - prev[i].x), y: prev[i].y + a * (p.y - prev[i].y), z: p.z, visibility: prev[i].visibility + a * ((p.visibility ?? 1) - prev[i].visibility) }));
 }
-const TILT_EX = new Set(["lsit", "tuck", "adv", "oneLeg", "straddle", "full", "tuckFL", "lean", "straddleLean"]);
+const TILT_EX = new Set(["lsit", "lsitChairs"]);
 const SENS = { rep: null, mode: "off", stream: null, video: null, canvas: null, raf: 0, model: null, loading: false, tilt: null, last: {}, lastSay: 0, goodSince: 0, praised: false, bad: null, badSince: 0, beep: 0 };
 
 let poseModel = null;
@@ -72,9 +73,9 @@ function sensorStop() {
 
 function sensorChips(ex) {
   const m = state.settings.sensor || "off";
-  const opts = [["off", "Sans aide"], ...(TILT_EX.has(ex) ? [["tilt", "Capteur dos"]] : []), ...(SENSOR_RULES[ex] ? [["cam", "Caméra"]] : [])];
+  const opts = [["off", "Sans aide"], ...(TILT_EX.has(ex) ? [["tilt", "Capteur jambes"]] : []), ...(SENSOR_RULES[ex] ? [["cam", "Caméra"]] : [])];
   if (opts.length < 2) return "";
-  const help = m === "tilt" ? (ex === "lsit" ? "Pose le téléphone à plat sur tes cuisses, écran vers le haut : il bipe doucement tant que tes jambes sont à l'horizontale." : "Pose le téléphone à plat sur le bas de ton dos, haut du téléphone vers ta tête : il bipe doucement tant que tu es à l'horizontale.")
+  const help = m === "tilt" ? "Pose le téléphone à plat sur tes cuisses, écran vers le haut : il bipe doucement tant que tes jambes sont à l'horizontale."
     : m === "cam" ? "Pose le téléphone debout à 2 m, de profil : la caméra suit ta posture et te corrige à la voix. Rien ne quitte le téléphone." : "";
   return `<div class="sens-pick"><div class="row" style="gap:6px">${opts.map(([k, l]) => `<button class="chip ${m === k ? "on" : ""}" data-sens="${k}">${l}</button>`).join("")}</div>
     ${help ? `<p class="tiny muted" style="margin:.5dvh 0 0">${help}</p>` : ""}</div>`;
@@ -132,7 +133,7 @@ function sensorAfterRender() {
   if (mode === "cam" && camPhases.includes(RUN.phase)) camRun(ex);
 }
 
-/* ---------- Capteur dos (accéléromètre / orientation) ---------- */
+/* ---------- Capteur jambes (accéléromètre / orientation), L-sit uniquement ---------- */
 function tiltRun(ex) {
   if (!SENS.tilt) {
     SENS.tilt = (e) => { SENS.last = { beta: e.beta, gamma: e.gamma, t: Date.now() }; };
@@ -142,7 +143,7 @@ function tiltRun(ex) {
   if (!sensorActivePhase()) return;
   RUN.sens = RUN.sens || { ok: 0, total: 0, kind: "tilt" };
   const fig = $("#overlay .runner-fig");
-  if (fig) fig.insertAdjacentHTML("afterend", `<div class="sens-badge" id="sens-b">Capteur dos</div>`);
+  if (fig) fig.insertAdjacentHTML("afterend", `<div class="sens-badge" id="sens-b">Capteur jambes</div>`);
   SENS.bad = null; SENS.badSince = 0;
   SENS.beep = setInterval(() => {
     if (!RUN || !sensorActivePhase() || RUN.paused) return;

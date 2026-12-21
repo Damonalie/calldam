@@ -66,6 +66,19 @@ function giftDraw() {
   giftClean();
   const s = gst().step;
   ({ ribbons: drawRibbons, paper: drawPaper, box: drawBox, open: drawOpen, equip: drawEquip, intro: drawIntro })[s]();
+  fitGift();
+}
+// Écran sans défilement : on réduit la boîte, puis on passe en mode compact si besoin
+function fitGift() {
+  const w = $(".g-wrap", GIFT);
+  if (!w) return;
+  // On mesure le contenu réel (les rayons décoratifs débordent volontairement)
+  const over = () => { const wr = w.getBoundingClientRect(), b = $(".g-bottom", w).getBoundingClientRect(), st = $(".g-stage", w); return b.bottom > wr.bottom + 1 || [...st.children].some((c) => !c.classList.contains("rays") && (c.getBoundingClientRect().bottom > st.getBoundingClientRect().bottom + 2 || (c.tagName === "UL" && c.scrollHeight > c.clientHeight + 2))); };
+  const box = $(".g-stage > .box-holder", GIFT);
+  if (box) box.style.transition = "none";
+  for (let k = 0; k < 8 && over() && box; k++) box.style.width = box.getBoundingClientRect().width * 0.9 + "px";
+  if (over()) w.classList.add("g-tight");
+  if (over()) { const h = $(".g-hint", GIFT); if (h && !h.closest(".g-bottom")) h.hidden = true; }
 }
 
 
@@ -520,6 +533,7 @@ function drawBox() {
   };
 }
 function showResist() {
+  setTimeout(fitGift, 0);
   $(".g-title", GIFT).textContent = "Elle résiste !";
   $(".g-hint", GIFT).textContent = "Il va te falloir un peu de force : fais 5 pompes pour l'ouvrir.";
   const box = $(".box-holder", GIFT);
@@ -709,7 +723,7 @@ function drawEquip() {
     const st = eq[k] || {};
     const status = st.ok ? `<span class="ok">${icon("check")} ${esc(st.note || "Validé")}</span>`
       : st.busy ? `<span class="busy"><i class="dot-spin"></i> Claude regarde ta photo…</span>`
-      : st.msg ? `<span class="ko">${esc(st.msg)}</span>` : `<span class="muted">À photographier</span>`;
+      : st.msg ? `<span class="ko" title="Toucher pour tout lire">${esc(st.msg)}</span>` : `<span class="muted">À photographier</span>`;
     return `<div class="eq-card ${st.ok ? "done" : ""}">
       <div class="eq-fig">${st.thumb ? `<img src="${st.thumb}" alt="">` : EQUIP[k].svg}</div>
       <div class="eq-txt"><b>${EQUIP[k].name}</b><div class="eq-st">${status}</div>
@@ -724,6 +738,20 @@ function drawEquip() {
   GIFT.querySelectorAll("input[data-eq]").forEach((inp) => (inp.onchange = () => { if (inp.files[0]) checkEquip(inp.dataset.eq, inp.files[0]); }));
   GIFT.querySelectorAll("[data-trust]").forEach((b) => (b.onclick = () => { eq[b.dataset.trust] = { ...eq[b.dataset.trust], ok: true, busy: false, note: "Validé sur parole", trust: true }; save(); logEvent("materiel", { k: b.dataset.trust, ok: true, trust: true }); sfx.rep(); drawEquip(); }));
   $("#g-eq-next").onclick = () => { sfx.go(); giftStep("intro"); };
+  setTimeout(fitGift, 0);
+  // Verdict long : 3 lignes, on touche pour tout lire
+  GIFT.querySelectorAll(".eq-st .ko").forEach((k) => (k.onclick = () => { k.classList.toggle("open"); fitEquip(); }));
+  fitEquip();
+}
+// Sans chevauchement : si les cartes débordent, on retire le sous-titre puis on réduit les images
+function fitEquip() {
+  const st = $(".g-stage", GIFT), hint = $(".g-hint", GIFT), wrap = $(".g-wrap", GIFT);
+  if (!st || !wrap) return;
+  wrap.classList.remove("eq-tight"); if (hint) hint.hidden = false;
+  const list = $(".eq-list", GIFT);
+  const over = () => (list ? list.scrollHeight : st.scrollHeight) > st.clientHeight - 4;
+  if (over() && hint) hint.hidden = true;
+  if (over()) wrap.classList.add("eq-tight");
 }
 async function checkEquip(k, file) {
   const eq = gst().equip;

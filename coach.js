@@ -86,7 +86,7 @@ const TRIES = [
   ["son", "Monte le son", "écran d'entrée"], ["countdown", "Compte à rebours", "avant le 25 à minuit"], ["gift", "Cadeau complet", "rubans, papier, pompes, ouverture"], ["paper", "Papier à déchirer", ""], ["pushups", "5 pompes", "le nez sur l'écran"],
   ["open", "Ouverture de la boîte", ""], ["equip", "Photo du matériel", "vérifiée par Claude"], ["noel", "Joyeux Noël", "message et principe"],
   ["session", "Séance guidée", "chrono, voix, sons"], ["reps", "Répétitions comptées", "caméra ou nez"], ["express", "Séance express", "2 minutes"], ["test", "Test de palier", "chrono, certifié si caméra"],
-  ["tilt", "Capteur dos", "accéléromètre"], ["cam", "Caméra posture", "corrections à la voix"], ["photo", "Analyse photo", "Claude juge la posture"],
+  ["tilt", "Capteur jambes", "L-sit, téléphone sur les cuisses"], ["cam", "Caméra posture", "corrections à la voix"], ["photo", "Analyse photo", "Claude juge la posture"],
   ["badges", "Badges", "gains et galerie"], ["letter", "Messages", "Noël et mot du coach"], ["gallery", "Galerie photos", ""],
   ["vacation", "Mode vacances", ""], ["voice", "Sons et voix", "réglages"],
 ];

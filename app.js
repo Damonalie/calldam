@@ -542,6 +542,16 @@ function openOverlay(top, bottom = "") {
   overlay.hidden = false;
   overlay.scrollTop = 0;
 }
+// Plié : si la moitié basse déborde, on retire les derniers conseils pour garder le bouton visible
+function fitZoneBottom() {
+  if (!document.body.classList.contains("flexmode")) return;
+  const z = $("#overlay .zone-bottom");
+  if (!z) return;
+  const items = [...z.querySelectorAll(".cues li")];
+  while (z.scrollHeight > z.clientHeight + 1 && items.length > 1) items.pop().hidden = true;
+  const help = $(".sens-pick p", z);
+  if (z.scrollHeight > z.clientHeight + 1 && help) help.hidden = true;
+}
 function closeOverlay() {
   overlay.hidden = true;
   overlay.innerHTML = "";
@@ -850,11 +860,18 @@ function todayView() {
 function fitList() {
   const ul = $("#view .card.grow .block-list");
   if (!ul) return;
+  // Peu de place : on sacrifie d'abord la description du palier
+  const desc = ul.previousElementSibling;
+  if (ul.scrollHeight > ul.clientHeight + 2 && ul.clientHeight < 90 && desc && desc.matches("p.clamp2")) desc.hidden = true;
   const items = [...ul.children];
   let hidden = 0;
   while (ul.scrollHeight > ul.clientHeight + 2 && items.length - hidden > 2) { items[items.length - 1 - hidden].hidden = true; hidden++; }
   if (hidden) ul.insertAdjacentHTML("beforeend", `<li class="more">+ ${hidden} exercice${hidden > 1 ? "s" : ""}</li>`);
-  if (hidden && ul.scrollHeight > ul.clientHeight + 2) { items[items.length - 1 - hidden].hidden = true; ul.lastElementChild.textContent = `+ ${hidden + 1} exercices`; }
+  // La ligne « + N exercices » doit être entièrement visible
+  const bottom = () => ul.lastElementChild.getBoundingClientRect().bottom;
+  const nx = ul.nextElementSibling;
+  const limit = () => Math.min(ul.getBoundingClientRect().bottom, nx ? nx.getBoundingClientRect().top : Infinity);
+  while (hidden && bottom() > limit() + 1 && items.length - hidden > 1) { items[items.length - 1 - hidden].hidden = true; hidden++; ul.lastElementChild.textContent = `+ ${hidden} exercices`; }
 }
 function bindToday() {
   fitList();
@@ -1005,12 +1022,12 @@ function repsBlock() {
 }
 // Sans défilement : on retire les blocs secondaires si la carte déborde
 function fitProgress() {
-  const card = $("#view .card.grow");
+  const card = $("#view .card.grow"), v = $("#view");
   if (!card) return;
-  for (const sel of [".thumbs", ".letters", ".recs.ghost + p"]) {
-    if (card.scrollHeight <= card.clientHeight + 2) return;
-    const el = $(sel, card);
-    if (el) { el.hidden = true; const k = el.previousElementSibling; if (k && k.classList.contains("kicker")) k.hidden = true; }
+  const over = () => card.scrollHeight > card.clientHeight + 2 || v.scrollHeight > v.clientHeight + 2;
+  for (const sel of [".thumbs", ".letters", ".recs.ghost + p", ".rec:nth-child(n+5)", ".rec:nth-child(n+3)"]) {
+    if (!over()) return;
+    card.querySelectorAll(sel).forEach((el) => { el.hidden = true; const k = el.previousElementSibling; if (k && k.classList.contains("kicker")) k.hidden = true; });
   }
 }
 function progressView() {
@@ -1342,6 +1359,7 @@ function renderRunner() {
   openOverlay(top, bottom);
   bindRunner();
   if (typeof sensorAfterRender === "function") sensorAfterRender();
+  fitZoneBottom();
 }
 
 function bindRunner() {

@@ -37,7 +37,7 @@
     reps: () => { atStage(3); render(); runSession(todaySession()); const i = RUN.steps.findIndex((s) => s.b.ex === "pseudo"); if (i >= 0) { RUN.i = i; RUN.phase = "reps"; renderRunner(); } },
     express: () => { atStage(2); render(); runSession(expressSession()); },
     test: () => { atStage(2, { earlyTest: true }); render(); runSession(todaySession()); },
-    tilt: () => { atStage(2, { settings: { sound: true, voice: true, sensor: "tilt" } }); render(); runSession(todaySession()); },
+    tilt: () => { atStage(0, { settings: { sound: true, voice: true, sensor: "tilt" } }); render(); runSession(todaySession()); },
     cam: () => { atStage(2, { settings: { sound: true, voice: true, sensor: "cam" } }); render(); runSession(todaySession()); },
     photo: () => { atStage(2, { stagePassed: { lsit: today(), bases: today(), tuck1: today() } }); render(); openPhoto("tuck"); },
     badges: () => {

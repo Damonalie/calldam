@@ -200,7 +200,7 @@ main {
 .rec { display: flex; align-items: center; gap: 8px; padding: .5dvh 8px; border-radius: 12px; background: var(--accent-soft); }
 .rec .mini { width: 3em; height: 4dvh; min-height: 24px; flex: none; }
 .rec .n { font-size: .85rem; flex: 1; line-height: 1.15; }
-.rec b { color: var(--accent); font-size: 1.05rem; }
+.rec b { color: var(--accent); font-size: 1.05rem; white-space: nowrap; }
 .thumbs { display: flex; gap: 8px; }
 .thumbs .th { width: 60px; text-align: center; font-size: .74rem; color: var(--muted); }
 .thumbs img { width: 60px; height: 60px; object-fit: cover; border-radius: 10px; display: block; margin-bottom: 2px; border: 2px solid var(--line); }
@@ -299,7 +299,8 @@ textarea { width: 100%; height: 8dvh; font: .75rem/1.3 ui-monospace, monospace; 
 /* Mode plié (Z Flip, Chrome Android) : contenu en haut, commandes sous la pliure */
 body.flexmode .overlay { padding-top: calc(6px + var(--safe-t)); padding-bottom: 6px; overflow: hidden; }
 body.flexmode .overlay-inner { display: grid; grid-template-rows: var(--seg-top, 49dvh) var(--seg-gap, 2dvh) 1fr; height: calc(100dvh - 12px); }
-body.flexmode .zone-top { overflow: hidden; }
+body.flexmode .zone-top { overflow-y: auto; overflow-x: hidden; scrollbar-width: none; }
+body.flexmode .zone-bottom { overflow-y: auto; overflow-x: hidden; scrollbar-width: none; }
 body.flexmode .fold-gap { display: block; }
 body.flexmode .zone-bottom { display: flex; flex-direction: column; justify-content: center; padding-top: 1dvh; }
 body.flexmode .runner-fig { max-height: none; }
@@ -598,3 +599,23 @@ body.sandbox .gift-screen { top: calc(30px + var(--safe-t)); }
 .reps-line { display: flex; flex-direction: column; gap: .4dvh; }
 .posture-row { display: flex; align-items: center; gap: 10px; }
 .posture-row .pspark { flex: 1 1 0; min-width: 0; height: 3.2dvh; min-height: 18px; }
+
+/* Photos du matériel : verdicts longs sans chevauchement */
+.eq-list { min-height: 0; max-height: 100%; }
+.eq-st .ko { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; cursor: pointer; }
+.eq-st .ko.open { -webkit-line-clamp: unset; display: block; }
+.eq-actions { flex-direction: row; flex-wrap: wrap; }
+.eq-actions .btn { flex: 1 1 auto; width: auto; }
+.eq-actions .btn.ghost { flex: 0 1 auto; padding: 1.2dvh 6px; font-size: .85rem; }
+.eq-tight .eq-fig { width: 22%; }
+.eq-tight .eq-card { padding: 1dvh 12px; }
+.eq-tight .eq-st { font-size: .85rem; }
+.eq-tight .g-title { font-size: 1.6rem; }
+
+.coach-box .btn { width: auto !important; flex: none; }
+.coach-box input { min-width: 0; }
+/* Cadeau : mode compact quand l'écran est petit */
+.g-tight .g-title { font-size: 1.6rem; }
+.g-tight .g-points li { font-size: .95rem; padding: .4dvh 0 .4dvh 2em; }
+.g-tight .g-points b { font-size: 1.02rem; }
+.g-tight .g-points li::before { top: .6dvh; width: 1.1em; height: 1.1em; }
