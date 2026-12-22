@@ -40,46 +40,62 @@ function describe(e) {
   }
 }
 
+let EVENTS = [], shown = 10;
+function renderEvents() {
+  $("#events").innerHTML = EVENTS.length
+    ? EVENTS.slice(0, shown).map((e) => `<div class="ev"><time>${fmt(e.created_at)}</time><span>${esc(describe(e))}</span></div>`).join("")
+    : `<p class="muted small">Rien pour l'instant.</p>`;
+  $("#more").hidden = EVENTS.length <= shown;
+}
 async function load() {
   const data = await call({ action: "admin_get" });
   $("#login").hidden = true;
   $("#app").hidden = false;
-  const events = data.events || [];
+  const events = (EVENTS = data.events || []);
   const snap = (events.find((e) => e.payload && e.payload.snap) || {}).payload?.snap;
   const week = new Date(Date.now() - 7 * 864e5).toISOString();
   const lastWeek = events.filter((e) => e.created_at >= week && ["seance", "test", "express", "repos"].includes(e.kind)).length;
   const st = snap ? STAGES[Math.min(snap.stage, STAGES.length - 1)] : null;
+  const tile = ([b, s]) => `<div class="stat"><b>${esc(b)}</b><span>${esc(s)}</span></div>`;
   $("#stats").innerHTML = [
     [st ? `${snap.stage + 1}/${STAGES.length}` : "–", st ? st.title : "palier"],
     [snap ? snap.streak : "–", "jours de série"],
-    [snap ? snap.sessions : "–", "séances au total"],
     [lastWeek, "séances sur 7 jours"],
-    [snap ? snap.badges : "–", "badges"],
-    [snap && snap.reps_total ? snap.reps_total : "–", snap && snap.reps_total ? `répétitions · ${Math.round(((snap.reps_verified || 0) / snap.reps_total) * 100)} % vérifiées` : "répétitions"],
     [snap && snap.posture_avg != null ? snap.posture_avg + " %" : "–", "posture (7 dernières)"],
-  ].map(([b, s]) => `<div class="stat"><b>${esc(b)}</b><span>${esc(s)}</span></div>`).join("");
+  ].map(tile).join("");
+  $("#stats2").innerHTML = [
+    [snap ? snap.sessions : "–", "séances au total"],
+    [snap ? snap.badges : "–", "badges"],
+    [snap && snap.reps_total ? snap.reps_total : "–", "répétitions"],
+    [snap && snap.reps_total ? Math.round(((snap.reps_verified || 0) / snap.reps_total) * 100) + " %" : "–", "répétitions vérifiées"],
+    [snap ? (snap.vacation ? "oui" : "non") : "–", "en vacances"],
+    [snap && snap.next ? snap.next : "–", "prochaine séance"],
+  ].map(tile).join("");
   $("#last").textContent = events.length ? `Dernière activité : ${fmt(events[0].created_at)} · ${describe(events[0])}` : "Aucune activité pour l'instant.";
 
   const byId = Object.fromEntries((data.messages || []).map((m) => [m.stage_id, m.body]));
-  $("#msgs").innerHTML = SLOTS.map((s) => `<div class="msg"><label for="m-${s.id}">${esc(s.title)}</label>
+  $("#msgs").innerHTML = SLOTS.map((s) => `<details><summary>${esc(s.title)}<span class="st-tag ${byId[s.id] ? "on" : ""}" id="tag-${s.id}">${byId[s.id] ? "écrit" : "vide"}</span></summary>
     <textarea id="m-${s.id}" maxlength="4000" placeholder="Rien pour l'instant">${esc(byId[s.id] || "")}</textarea>
-    <div class="row"><button data-save="${s.id}">Enregistrer</button><span class="saved" id="ok-${s.id}"></span></div></div>`).join("");
+    <div class="row"><button data-save="${s.id}">Enregistrer</button><span class="saved" id="ok-${s.id}"></span></div></details>`).join("");
   document.querySelectorAll("[data-save]").forEach((b) => (b.onclick = async () => {
     const id = b.dataset.save;
     const out = $("#ok-" + id);
     out.textContent = "…";
-    try { await call({ action: "admin_set", stage_id: id, body: $("#m-" + id).value.trim() }); out.textContent = "Enregistré"; }
-    catch (e) { out.textContent = e.message; }
+    try {
+      const body = $("#m-" + id).value.trim();
+      await call({ action: "admin_set", stage_id: id, body });
+      out.textContent = "Enregistré";
+      const tag = $("#tag-" + id); tag.textContent = body ? "écrit" : "vide"; tag.classList.toggle("on", !!body);
+    } catch (e) { out.textContent = e.message; }
   }));
 
   const wk = data.weekly || [];
   $("#weekly").innerHTML = wk.length
     ? wk.map((w) => `<div class="ev"><time>${fmt(w.created_at)}</time><span>${esc(w.body)}</span></div>`).join("")
     : `<p class="muted small">Le premier arrivera après une semaine d'entraînement.</p>`;
-  $("#events").innerHTML = events.length
-    ? events.slice(0, 120).map((e) => `<div class="ev"><time>${fmt(e.created_at)}</time><span>${esc(describe(e))}</span></div>`).join("")
-    : `<p class="muted small">Rien pour l'instant.</p>`;
+  renderEvents();
 }
+$("#more").onclick = () => { shown += 30; renderEvents(); };
 
 const TRIES = [
   ["sim", "Simulation jour après jour", "avance le temps, séances et tests auto"],
@@ -90,7 +106,27 @@ const TRIES = [
   ["badges", "Badges", "gains et galerie"], ["letter", "Messages", "Noël et mot du coach"], ["gallery", "Galerie photos", ""],
   ["vacation", "Mode vacances", ""], ["voice", "Sons et voix", "réglages"],
 ];
-$("#tries").innerHTML = TRIES.map(([k, t, d]) => `<a href="./?sandbox&${k === "sim" ? "sim" : "try=" + k}" target="_blank" rel="noopener"><b>Essayer</b>${esc(t)}${d ? `<br><span class="small muted">${esc(d)}</span>` : ""}</a>`).join("");
+const GROUPS = [
+  ["Le cadeau", ["son", "countdown", "gift", "paper", "pushups", "open", "equip", "noel"]],
+  ["Les séances", ["session", "reps", "express", "test"]],
+  ["Caméra et capteurs", ["cam", "tilt", "photo"]],
+  ["Le reste de l'appli", ["badges", "letter", "gallery", "vacation", "voice"]],
+];
+const TRY = Object.fromEntries(TRIES.map((t) => [t[0], t]));
+$("#tries").innerHTML = GROUPS.map(([g, ks]) => `<details class="card group"><summary>${esc(g)}<span class="count">${ks.length}</span></summary><div class="tries">${ks.map((k) => {
+  const [, t, d] = TRY[k];
+  return `<a href="./?sandbox&try=${k}"><b>${esc(t)}</b>${d ? `<span class="small muted">${esc(d)}</span>` : ""}</a>`;
+}).join("")}</div></details>`).join("");
+
+// Onglets (l'ancre permet d'y revenir depuis la barre du mode essai)
+function showTab() {
+  const t = (location.hash || "#suivi").slice(1);
+  const ok = ["suivi", "messages", "tests", "journal"].includes(t) ? t : "suivi";
+  document.querySelectorAll(".pane").forEach((p) => (p.hidden = p.id !== "p-" + ok));
+  document.querySelectorAll("#tabs a").forEach((a) => a.classList.toggle("on", a.dataset.t === ok));
+}
+window.addEventListener("hashchange", showTab);
+showTab();
 
 $("#go").onclick = async () => {
   code = $("#code").value.trim();

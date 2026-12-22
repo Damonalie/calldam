@@ -35,12 +35,38 @@
     .tries { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
     .tries a { display: block; text-decoration: none; color: var(--text); background: var(--soft); border-radius: 12px; padding: 10px 12px; font-size: .92rem; }
     .tries a b { display: block; color: var(--accent); }
+    main { padding-top: 12px; }
+    .top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .top h1 { font-size: 1.25rem; margin: 0; }
+    .open-app { color: var(--accent); font-size: .9rem; text-decoration: none; }
+    .tabs { position: sticky; top: 0; z-index: 5; display: flex; gap: 4px; background: var(--bg); padding: 10px 0; margin-bottom: 4px; }
+    .tabs a { flex: 1; text-align: center; text-decoration: none; color: var(--muted); padding: 8px 4px; border-radius: 10px; font-weight: 600; font-size: .92rem; background: var(--soft); }
+    .tabs a.on { background: var(--accent); color: #fff; }
+    .pane[hidden] { display: none; }
+    #p-suivi > .stats { grid-template-columns: repeat(2, 1fr); }
+    details.card { padding: 12px 16px; }
+    details summary { cursor: pointer; font-weight: 600; list-style: none; display: flex; justify-content: space-between; align-items: center; }
+    details summary::after { content: "▾"; color: var(--muted); transition: transform .2s; }
+    details[open] > summary::after { transform: rotate(180deg); }
+    details summary::-webkit-details-marker { display: none; }
+    .list { padding: 4px 16px; }
+    .list details { border-bottom: 1px solid var(--line); padding: 11px 0; }
+    .list details:last-child { border-bottom: 0; }
+    .list summary { font-weight: 500; }
+    .st-tag { font-size: .78rem; font-weight: 600; color: var(--muted); margin-left: auto; margin-right: 8px; }
+    .st-tag.on { color: var(--accent); }
+    .list textarea { margin-top: 10px; }
+    .sim-hero { display: block; text-decoration: none; color: #2a1d00; background: linear-gradient(135deg, #ffd54a, #e9c46e); border-radius: 16px; padding: 16px; margin: 8px 0 12px; }
+    .sim-hero b { display: block; font-size: 1.1rem; }
+    .sim-hero span { font-size: .88rem; }
+    .group { margin-bottom: 8px; }
+    .group .tries { margin-top: 10px; }
+    .count { color: var(--muted); font-weight: 500; font-size: .85rem; margin-left: 6px; }
   </style>
 </head>
 <body>
 <main>
-  <h1>calli-dami · Coach</h1>
-  <p class="muted" style="margin:0">Suivi de Damien et messages cachés · <a href="./" style="color:var(--accent)">ouvrir l'appli</a></p>
+  <header class="top"><h1>calli-dami · Coach</h1><a href="./" class="open-app">Ouvrir l'appli</a></header>
 
   <section class="card" id="login">
     <h2>Code d'accès</h2>
@@ -50,33 +76,32 @@
   </section>
 
   <div id="app" hidden>
-    <section class="card">
-      <h2>Où en est Damien</h2>
+    <nav class="tabs" id="tabs">
+      <a href="#suivi" data-t="suivi">Suivi</a><a href="#messages" data-t="messages">Messages</a><a href="#tests" data-t="tests">Tests</a><a href="#journal" data-t="journal">Journal</a>
+    </nav>
+
+    <section class="pane" id="p-suivi">
       <div class="stats" id="stats"></div>
-      <p class="small muted" id="last" style="margin:10px 0 0"></p>
+      <p class="small muted" id="last"></p>
+      <details class="card"><summary>Plus de détails</summary><div class="stats" id="stats2" style="margin-top:10px"></div></details>
     </section>
 
-    <section class="card">
-      <h2>Messages cachés</h2>
-      <p class="small muted">« Noël » s'affiche à l'ouverture du cadeau. Les autres se débloquent quand Damien valide le palier. Un message vide n'existe pas pour lui.</p>
-      <div id="msgs"></div>
+    <section class="pane" id="p-messages">
+      <p class="small muted">« Noël » s'affiche à l'ouverture du cadeau, les autres quand Damien valide le palier. Un message vide n'existe pas pour lui. Touche une ligne pour l'écrire.</p>
+      <div class="card list" id="msgs"></div>
     </section>
 
-    <section class="card">
-      <h2>Mode essai</h2>
-      <p class="small muted">Teste chaque fonction sans toucher aux données de Damien : l'essai s'ouvre dans un onglet séparé, avec sa propre progression, et n'écrit rien dans le journal. L'analyse photo appelle vraiment Claude (25 analyses par jour au maximum).</p>
-      <div class="tries" id="tries"></div>
+    <section class="pane" id="p-tests">
+      <a class="sim-hero" href="./?sandbox&sim"><b>Simulation jour après jour</b><span>Avance le temps, fais les séances et les tests en un geste, revis le 23, 24 et 25 décembre.</span></a>
+      <div id="tries"></div>
+      <p class="small muted">Tout se passe sur un profil d'essai : rien ne touche aux données de Damien ni à son journal. Seule l'analyse photo appelle vraiment Claude (25 par jour au maximum).</p>
     </section>
 
-    <section class="card">
-      <h2>Mot du coach (Claude, chaque semaine)</h2>
-      <div id="weekly"></div>
-    </section>
-
-    <section class="card">
-      <h2>Journal</h2>
-      <div id="events"></div>
-      <div class="row"><button class="ghost" id="clear">Vider le journal</button><button class="ghost" id="logout">Se déconnecter</button></div>
+    <section class="pane" id="p-journal">
+      <details class="card"><summary>Mots du coach (Claude, chaque semaine)</summary><div id="weekly"></div></details>
+      <div class="card list" id="events"></div>
+      <div class="row"><button class="ghost" id="more" hidden>Voir plus</button></div>
+      <div class="row" style="margin-top:20px"><button class="ghost" id="clear">Vider le journal</button><button class="ghost" id="logout">Se déconnecter</button></div>
     </section>
   </div>
 </main>

@@ -5,11 +5,14 @@
 (() => {
   if (!SANDBOX) return;
   const t = new URLSearchParams(location.search).get("try");
-  const flag = document.createElement("div");
-  flag.className = "sandbox-flag";
+  // Barre permanente du mode essai : retour à la page coach, aux tests, à la simulation
+  const bar = document.createElement("nav");
+  bar.className = "sandbox-bar";
+  bar.setAttribute("data-quiet", "");
+  bar.innerHTML = `<a href="coach.html#suivi">‹ Coach</a><a href="coach.html#tests">Tests</a>${SIM ? `<button class="sim-flag" type="button"></button>` : `<a href="./?sandbox&sim">Simulation</a><span class="sb-tag">Mode essai</span>`}`;
   document.body.classList.add("sandbox");
-  flag.textContent = "Mode essai";
-  document.body.appendChild(flag);
+  document.body.appendChild(bar);
+  const flag = SIM ? bar.querySelector(".sim-flag") : bar.querySelector(".sb-tag");
   if (SIM) { simPanel(flag); return; }
   if (!t) return;
 

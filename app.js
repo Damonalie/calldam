@@ -870,7 +870,7 @@ function fitList() {
   if (!ul) return;
   // Peu de place : on sacrifie d'abord la description du palier
   const desc = ul.previousElementSibling;
-  if (ul.scrollHeight > ul.clientHeight + 2 && ul.clientHeight < 90 && desc && desc.matches("p.clamp2")) desc.hidden = true;
+  if (ul.scrollHeight > ul.clientHeight + 2 && ul.clientHeight < 140 && desc && desc.matches("p.clamp2")) desc.hidden = true;
   const items = [...ul.children];
   let hidden = 0;
   while (ul.scrollHeight > ul.clientHeight + 2 && items.length - hidden > 2) { items[items.length - 1 - hidden].hidden = true; hidden++; }
@@ -880,6 +880,7 @@ function fitList() {
   const nx = ul.nextElementSibling;
   const limit = () => Math.min(ul.getBoundingClientRect().bottom, nx ? nx.getBoundingClientRect().top : Infinity);
   while (hidden && bottom() > limit() + 1 && items.length - hidden > 1) { items[items.length - 1 - hidden].hidden = true; hidden++; ul.lastElementChild.textContent = `+ ${hidden} exercices`; }
+  if (hidden && bottom() > limit() + 1) ul.lastElementChild.hidden = true;
 }
 function bindToday() {
   fitList();

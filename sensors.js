@@ -24,7 +24,7 @@ const SENSOR_RULES = {
 // Répétitions : comptage par angle (caméra) ou par tap du nez
 const REP_RULES = {
   pseudo: { cam: "elbow", closed: 105, open: 150, nose: true },
-  scap: { nose: true },
+  // Pompes scapulaires : pas de nez (on ne descend pas au sol) ni de caméra (mouvement de quelques cm) : Damien compte
   legRaise: { cam: "hip", closed: 115, open: 155 },
   kneeRaise: { cam: "hip", closed: 100, open: 150 },
   lyingLegRaise: { cam: "hip", closed: 115, open: 155 },

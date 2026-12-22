@@ -225,7 +225,8 @@ main {
   padding: calc(10px + var(--safe-t)) 16px calc(12px + var(--safe-b));
 }
 .overlay-inner { max-width: 560px; margin: 0 auto; height: 100%; display: flex; flex-direction: column; position: relative; z-index: 1; }
-.zone-top { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.zone-top { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; overflow-x: hidden; scrollbar-width: none; }
+.zone-top::-webkit-scrollbar { display: none; }
 .zone-bottom { flex: none; padding-top: 1dvh; }
 .fold-gap { display: none; }
 .runner-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: .5dvh; flex: none; }
@@ -594,7 +595,6 @@ a.btn { text-decoration: none; }
 .sound-gate .btn.sun { background: #ffd54a; color: #2a1d00; }
 
 /* Mode essai : le badge du haut ne doit pas chevaucher les titres du cadeau */
-body.sandbox .gift-screen { top: calc(30px + var(--safe-t)); }
 
 .reps-line { display: flex; flex-direction: column; gap: .4dvh; }
 .posture-row { display: flex; align-items: center; gap: 10px; }
@@ -619,3 +619,11 @@ body.sandbox .gift-screen { top: calc(30px + var(--safe-t)); }
 .g-tight .g-points li { font-size: .95rem; padding: .4dvh 0 .4dvh 2em; }
 .g-tight .g-points b { font-size: 1.02rem; }
 .g-tight .g-points li::before { top: .6dvh; width: 1.1em; height: 1.1em; }
+
+/* Barre du mode essai (jamais visible pour Damien) */
+body.sandbox { --safe-t: calc(env(safe-area-inset-top, 0px) + 32px); }
+.sandbox-bar { position: fixed; z-index: 70; top: env(safe-area-inset-top, 0px); left: 0; right: 0; height: 32px; display: flex; align-items: center; gap: 6px; padding: 0 8px; background: #e9c46e; color: #2a1d00; font-size: .8rem; font-weight: 700; }
+.sandbox-bar a, .sandbox-bar button { color: inherit; text-decoration: none; padding: 4px 10px; border-radius: 8px; background: rgba(255,255,255,.4); border: 0; font: inherit; white-space: nowrap; }
+.sandbox-bar .sb-tag, .sandbox-bar .sim-flag { margin-left: auto; }
+.sandbox-bar .sb-tag { text-transform: uppercase; letter-spacing: .06em; font-size: .68rem; opacity: .7; }
+.sandbox-bar .sim-flag { background: #2a1d00; color: #e9c46e; }
