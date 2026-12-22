@@ -17,7 +17,7 @@ async function call(body) {
   return data;
 }
 
-const SLOTS = [{ id: "start", title: "Noël (ouverture du cadeau)" }, ...STAGES.map((s, i) => ({ id: s.id, title: `Palier ${i + 1} validé · ${s.title}` }))];
+const SLOTS = [...STAGES.map((s, i) => ({ id: s.id, title: `Palier ${i + 1} validé · ${s.title}` }))];
 const KINDS = {
   seance: "Séance", test: "Test", express: "Séance express", repos: "Repos actif", badge: "Badge", photo: "Photo",
   vacances_on: "Mode vacances activé", vacances_off: "Fin des vacances", cadeau: "Cadeau", compte_a_rebours: "A regardé le compte à rebours", materiel: "Matériel", message_lu: "Message lu", record: "Record",
@@ -100,7 +100,7 @@ $("#more").onclick = () => { shown += 30; renderEvents(); };
 const TRIES = [
   ["sim", "Simulation jour après jour", "avance le temps, séances et tests auto"],
   ["son", "Monte le son", "écran d'entrée"], ["countdown", "Compte à rebours", "avant le 25 à minuit"], ["gift", "Cadeau complet", "rubans, papier, pompes, ouverture"], ["paper", "Papier à déchirer", ""], ["pushups", "5 pompes", "le nez sur l'écran"],
-  ["open", "Ouverture de la boîte", ""], ["equip", "Photo du matériel", "vérifiée par Claude"], ["noel", "Joyeux Noël", "message et principe"],
+  ["open", "Ouverture de la boîte", ""], ["equip", "Photo du matériel", "vérifiée par Claude"], ["noel", "Joyeux Noël", "les 9 messages"],
   ["session", "Séance guidée", "chrono, voix, sons"], ["reps", "Répétitions comptées", "caméra ou nez"], ["express", "Séance express", "2 minutes"], ["test", "Test de palier", "chrono, certifié si caméra"],
   ["tilt", "Capteur jambes", "L-sit, téléphone sur les cuisses"], ["cam", "Caméra posture", "corrections à la voix"], ["photo", "Analyse photo", "Claude juge la posture"],
   ["badges", "Badges", "gains et galerie"], ["letter", "Messages", "Noël et mot du coach"], ["gallery", "Galerie photos", ""],

@@ -5,10 +5,8 @@ const CONFIG = {
   // Clé publique Supabase (anon) : sans danger dans le code, elle ne donne accès qu'à la fonction.
   analyseKey: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBkdnFjZXF0enBydHFoaGR6ZWp0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc4NjM3NzUsImV4cCI6MjExMzQzOTc3NX0.gJ1Q_0ll7ffUbLRWdzfcoBqovhn8A5P2aseLbXT0sJU",
 
-  // Prénom affiché et petit mot de Noël sur l'écran d'accueil.
+  // Prénom affiché (les messages de Noël sont dans gift.js, noelSlides).
   name: "Damien",
-  giftMessage:
-    "Joyeux Noël ! Avec l'aide d'un ami, je t'ai concocté un petit programme ! Objectif : maîtriser la callisthénie en quelques semaines, à raison de 5 minutes par jour ! Mon ami Claude vérifiera tes postures et t'aidera à t'entraîner chaque jour. Les pauses sont autorisées, mais je compte sur toi pour devenir un expert !",
   giftFrom: "Thibaut",
 
   // Avant cette date, la page n'affiche qu'un compte à rebours (le mode essai l'ignore).

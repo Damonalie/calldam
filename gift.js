@@ -49,7 +49,6 @@ function giftFinish(silent = false) {
   noelTeardown();
   state.startedAt = new Date().toISOString();
   gst().step = "done";
-  if (state.msgs.start) state.msgs.start.read = true;
   save();
   if (!silent) logEvent("cadeau", { step: "fini" });
   document.body.classList.remove("gifting");
@@ -71,7 +70,7 @@ function giftDraw() {
 // Écran sans défilement : on réduit la boîte, puis on passe en mode compact si besoin
 function fitGift() {
   const w = $(".g-wrap", GIFT);
-  if (!w) return;
+  if (!w || w.classList.contains("ns-wrap")) return;
   // On mesure le contenu réel (les rayons décoratifs débordent volontairement)
   const over = () => { const wr = w.getBoundingClientRect(), b = $(".g-bottom", w).getBoundingClientRect(), st = $(".g-stage", w); return b.bottom > wr.bottom + 1 || [...st.children].some((c) => !c.classList.contains("rays") && (c.getBoundingClientRect().bottom > st.getBoundingClientRect().bottom + 2 || (c.tagName === "UL" && c.scrollHeight > c.clientHeight + 2))); };
   const box = $(".g-stage > .box-holder", GIFT);
@@ -806,39 +805,86 @@ async function checkEquip(k, file) {
   if (gst().step === "equip") drawEquip();
 }
 
-/* ---------- 6. Joyeux Noël + principe ---------- */
-function drawIntro() {
-  const pane = gst().pane || 1;
-  if (pane === 1) {
-    const msg = (state.msgs.start && state.msgs.start.body) || CONFIG.giftMessage;
-    giftFrame(`<span class="xmas">Joyeux Noël</span><span class="xmas-name">${esc(CONFIG.name)}</span>`, "",
-      `<div class="g-letter"><div class="env">${ENVELOPE}</div><div class="letter-body" id="g-msg">${esc(msg).replace(/\n/g, "<br>")}</div><p class="from">${esc(CONFIG.giftFrom)}</p></div>`,
-      `<button class="btn" id="g-p2">La suite</button>`);
-    $("#g-p2").onclick = () => { gst().pane = 2; save(); sfx.rep(); drawIntro(); };
-    // Message personnel de Thibaut s'il en a écrit un
-    if (!state.msgs.start) coachCall({ action: "unlock", stages: ["start"] }, 5000).then((u) => {
-      const m = u && u.messages && u.messages[0];
-      if (m && m.body) {
-        state.msgs.start = { body: m.body, read: true };
-        save();
-        const el = $("#g-msg", GIFT);
-        if (el) el.innerHTML = esc(m.body).replace(/\n/g, "<br>");
-      }
-    }).catch(() => {});
-    return;
-  }
-  const pts = [
-    ["5 minutes par jour", "une séance guidée à la voix et au chrono."],
-    ["Des paliers", "du L-sit au tuck planche, puis la full planche."],
-    ["Un test par palier", "réussi, tu avances ; trop facile, tu avances plus vite."],
-    ["Claude te corrige", "aux étapes clés, ta posture est vérifiée en photo."],
-    ["Pas de stress", "séance express, sans matériel ou mode vacances : ta série tient."],
+/* ---------- 6. Joyeux Noël : 9 messages courts, un tap = le suivant ---------- */
+function noelSlides() {
+  const fold = foldable() ? `<span class="ns-note">Pliable ? Plie-le à 90° et pose-le : le chrono s'affiche en haut.</span>` : "";
+  return [
+    { t: `<span class="xmas">Joyeux Noël</span><span class="xmas-name">${esc(CONFIG.name)} !</span>`, b: "Avec l'aide d'un ami,<br>je t'ai concocté un petit programme.", sign: true, env: true },
+    { t: "Ton objectif", b: "D'abord le <b>L-sit</b>, puis la <b>planche</b>.<br>Palier après palier, à ton rythme." },
+    { t: "5 minutes par jour", b: "Une séance guidée, à la voix et au chrono.<br>C'est tout." },
+    { t: "La régularité,<br>c'est la clé", b: "Un petit effort chaque jour,<br>pour une réussite un jour.", big: true },
+    { t: "Ton téléphone devient ton coach", b: `Pose-le sur tes cuisses : il sonne quand ton L-sit est bien horizontal.<br>La caméra, elle, suit ta posture et compte tes répétitions.${fold}` },
+    { t: "Mon ami Claude t'accompagne", b: "Aux étapes clés, il vérifie ta posture en photo.<br>Test réussi ? Palier suivant.<br>Trop facile ? Tu avances plus vite." },
+    { t: "Les pauses sont autorisées", b: "Séance express ou mode vacances : ta série tient.<br>L'important, c'est de revenir." },
+    { t: "Rien n'est inventé", b: `Un programme recoupé avec des références de la discipline :<span class="ns-src">GMB · GymnasticBodies · Antranik · FitnessVolt</span>` },
+    { t: "Je compte sur toi", b: "pour devenir un expert !", sign: true, last: true },
   ];
-  giftFrame("Le principe", "",
-    `<ul class="g-points">${pts.map(([a, b]) => `<li><b>${a}</b><span>${b}</span></li>`).join("")}
-      ${foldable() ? `<li><b>Plie ton téléphone</b><span>à 90° et pose-le : le chrono s'affiche en haut.</span></li>` : ""}</ul>`,
-    `<button class="btn" id="g-go">C'est parti</button>`);
-  $("#g-go").onclick = () => { sfx.unlock(); sfx.success(); giftFinish(); };
+}
+
+// Affiche les messages dans « host » ; onDone est appelé par le bouton du dernier message
+function noelDeck(host, { getI, setI, onDone, doneLabel }) {
+  const slides = noelSlides();
+  const n = slides.length;
+  const draw = (dir = 0) => {
+    const i = Math.max(0, Math.min(n - 1, getI()));
+    const s = slides[i];
+    host.innerHTML = `<div class="g-wrap ns-wrap">
+      <div class="ns-stage"><div class="ns-card ${dir > 0 ? "in-next" : dir < 0 ? "in-prev" : ""}">
+        ${s.env ? `<div class="ns-env">${ENVELOPE}</div>` : ""}
+        <h1 class="ns-title ${s.big ? "big" : ""}">${s.t}</h1>
+        <p class="ns-body">${s.b}</p>
+        ${s.sign ? `<p class="ns-from">${esc(CONFIG.giftFrom)}</p>` : ""}
+      </div></div>
+      <div class="ns-bottom">
+        <button class="ns-back" aria-label="Message précédent" ${i === 0 ? `style="visibility:hidden"` : ""}>${icon("back")}</button>
+        <div class="g-dots">${slides.map((_, k) => `<span class="${k <= i ? "on" : ""}"></span>`).join("")}</div>
+        ${s.last ? `<button class="btn ns-go">${doneLabel}</button>` : `<span class="ns-tap">Touche pour continuer</span>`}
+      </div></div>`;
+    const go = (d) => {
+      const j = i + d;
+      if (j < 0 || j >= n) return;
+      setI(j);
+      if (d > 0) bell(81 + Math.min(j, 7), 0, .5, .12); else bell(76, 0, .4, .1);
+      draw(d);
+    };
+    const wrap = $(".ns-wrap", host);
+    const back = $(".ns-back", host);
+    back.onclick = (e) => { e.stopPropagation(); go(-1); };
+    const btn = $(".ns-go", host);
+    if (btn) btn.onclick = (e) => { e.stopPropagation(); onDone(); };
+    let sx = null, sy = 0, moved = false;
+    wrap.onpointerdown = (e) => { sx = e.clientX; sy = e.clientY; moved = false; };
+    wrap.onpointerup = (e) => {
+      if (sx === null) return;
+      const dx = e.clientX - sx, dy = e.clientY - sy;
+      sx = null;
+      if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) { moved = true; go(dx > 0 ? -1 : 1); }
+    };
+    wrap.onclick = (e) => {
+      if (moved) { moved = false; return; }
+      if (e.target.closest("button, a")) return;
+      if (!s.last) go(1);
+    };
+  };
+  draw();
+}
+
+function drawIntro() {
+  noelDeck(GIFT, {
+    getI: () => gst().slide || 0,
+    setI: (i) => { gst().slide = i; save(); },
+    doneLabel: "C'est parti",
+    onDone: () => { sfx.unlock(); sfx.success(); giftFinish(); },
+  });
+}
+
+// Relecture depuis l'onglet Progrès
+function noelReplay() {
+  const ov = document.createElement("div");
+  ov.className = "gift-screen ns-replay";
+  document.body.appendChild(ov);
+  let i = 0;
+  noelDeck(ov, { getI: () => i, setI: (j) => (i = j), doneLabel: "Fermer", onDone: () => { sfx.rep(); ov.remove(); } });
 }
 
 // Premier affichage : app.js a déjà appelé render() avant que ce fichier soit chargé

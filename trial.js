@@ -51,7 +51,7 @@
       render();
     },
     letter: () => {
-      started({ msgs: { start: { body: CONFIG.giftMessage, read: false }, w1: { body: "Exemple de mot du coach : belle régularité cette semaine, cinq séances sur sept. Ton tuck tient déjà 12 secondes. Objectif de la semaine : deux séances de plus sur la barre.", read: false, date: today() } } });
+      started({ msgs: { w1: { body: "Exemple de mot du coach : belle régularité cette semaine, cinq séances sur sept. Ton tuck tient déjà 12 secondes. Objectif de la semaine : deux séances de plus sur la barre.", read: false, date: today() } } });
       render();
     },
     voice: () => { started(); render(); openSettings(); },

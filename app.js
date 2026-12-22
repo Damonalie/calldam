@@ -42,6 +42,8 @@ function defaultState() {
 }
 
 let state = load();
+// Ancien message de Noël personnalisable : remplacé par les 9 messages du cadeau
+if (state.msgs && state.msgs.start) delete state.msgs.start;
 
 function load() {
   try {
@@ -631,7 +633,7 @@ function render() {
   if (typeof giftHide === "function") giftHide();
   if (tab === "today") { v.innerHTML = todayView(); bindToday(); }
   else if (tab === "program") { v.innerHTML = programView(); bindProgram(); }
-  else if (tab === "progress") { v.innerHTML = progressView(); v.querySelectorAll("[data-msg]").forEach((b) => (b.onclick = () => openLetter(b.dataset.msg))); fitProgress(); }
+  else if (tab === "progress") { v.innerHTML = progressView(); v.querySelectorAll("[data-msg]").forEach((b) => (b.onclick = () => openLetter(b.dataset.msg))); const nb = v.querySelector("[data-noel]"); if (nb) nb.onclick = () => noelReplay(); fitProgress(); }
   else if (tab === "gallery") { v.innerHTML = galleryView(); fillGallery(); }
   else { v.innerHTML = badgesView(); bindBadges(); }
 }
@@ -746,10 +748,8 @@ function logEvent(kind, data = {}) {
     }).catch(() => {});
   } catch {}
 }
-const MSG_TITLES = { start: "Joyeux Noël" };
 const msgFrom = (id) => (id[0] === "w" && /^w\d+$/.test(id) ? "ton coach" : CONFIG.giftFrom);
 function msgTitle(id) {
-  if (MSG_TITLES[id]) return MSG_TITLES[id];
   if (/^w\d+$/.test(id)) return "Le mot de la semaine";
   const k = STAGES.findIndex((s) => s.id === id);
   return k >= 0 ? `Palier ${k + 1} validé · ${STAGES[k].title}` : id;
@@ -758,12 +758,12 @@ async function syncMessages() {
   try {
     const t = await coachCall({ action: "teasers" });
     if (Array.isArray(t.stages)) state.teasers = t.stages;
-    const want = ["start", ...STAGES.filter((s) => state.stagePassed[s.id]).map((s) => s.id)].filter((id) => state.teasers.includes(id));
+    const want = [...STAGES.filter((s) => state.stagePassed[s.id]).map((s) => s.id)].filter((id) => state.teasers.includes(id));
     if (want.length) {
       const u = await coachCall({ action: "unlock", stages: want });
       for (const m of u.messages || []) {
         const old = state.msgs[m.stage_id];
-        if (!old || old.body !== m.body) state.msgs[m.stage_id] = { body: m.body, read: m.stage_id === "start" ? (old ? old.read : !!state.startedAt) : false };
+        if (!old || old.body !== m.body) state.msgs[m.stage_id] = { body: m.body, read: false };
       }
     }
     const w = await coachCall({ action: "weekly" }).catch(() => ({}));
@@ -848,7 +848,7 @@ function todayView() {
   const pm = pendingMilestone();
   const um = unreadMsg();
   if (um) {
-    html += `<div class="card accent banner"><div class="ban-ic">${icon("letter")}</div><div><h3>${/^w\d+$/.test(um) ? "Le mot du coach" : `Un message de ${esc(CONFIG.giftFrom)}`}</h3><p class="small">${um === "start" ? "Pour bien commencer." : /^w\d+$/.test(um) ? "Ton bilan de la semaine." : "Débloqué en validant ton palier."}</p></div>
+    html += `<div class="card accent banner"><div class="ban-ic">${icon("letter")}</div><div><h3>${/^w\d+$/.test(um) ? "Le mot du coach" : `Un message de ${esc(CONFIG.giftFrom)}`}</h3><p class="small">${/^w\d+$/.test(um) ? "Ton bilan de la semaine." : "Débloqué en validant ton palier."}</p></div>
       <button class="btn" id="btn-letter" data-msg="${esc(um)}">Lire</button></div>`;
   } else if (onVacation()) {
     html += `<div class="card warn banner"><div><h3>Mode vacances</h3><p class="small">Ta série est en pause, rien n'est perdu.</p></div>
@@ -1054,7 +1054,7 @@ function fitProgress() {
   const card = $("#view .card.grow"), v = $("#view");
   if (!card) return;
   const over = () => card.scrollHeight > card.clientHeight + 2 || v.scrollHeight > v.clientHeight + 2;
-  for (const sel of [".thumbs", ".letters", ".recs.ghost + p", ".rec:nth-child(n+5)", ".rec:nth-child(n+3)"]) {
+  for (const sel of [".recs.ghost + p", ".thumbs", ".rec:nth-child(n+5)", ".letters", ".rec:nth-child(n+3)"]) {
     if (!over()) return;
     card.querySelectorAll(sel).forEach((el) => { el.hidden = true; const k = el.previousElementSibling; if (k && k.classList.contains("kicker")) k.hidden = true; });
   }
@@ -1078,7 +1078,7 @@ function progressView() {
   const photos = Object.entries(MILESTONES).filter(([k]) => state.photos[k] && state.photos[k].thumb)
     .map(([k, m]) => `<button class="th ${state.photos[k].passed ? "ok" : ""}" data-photo="${k}" style="background:none;border:0;padding:0"><img src="${state.photos[k].thumb}" alt="">${esc(EXERCISES[m.ex].name.split(" ")[0])}</button>`).join("");
   const done = Object.keys(state.stagePassed).length;
-  const letters = Object.keys(state.msgs).map((k) => `<button class="chip ${state.msgs[k].read ? "" : "on"}" data-msg="${esc(k)}">${icon("letter")} ${esc(k === "start" ? "Noël" : /^w\d+$/.test(k) ? `Sem. ${state.msgs[k].date ? fmtDate(state.msgs[k].date) : ""}` : `Palier ${STAGES.findIndex((s) => s.id === k) + 1}`)}</button>`).join("");
+  const letters = Object.keys(state.msgs).map((k) => `<button class="chip ${state.msgs[k].read ? "" : "on"}" data-msg="${esc(k)}">${icon("letter")} ${esc(/^w\d+$/.test(k) ? `Sem. ${state.msgs[k].date ? fmtDate(state.msgs[k].date) : ""}` : `Palier ${STAGES.findIndex((s) => s.id === k) + 1}`)}</button>`).join("");
   return `<h1 style="flex:none;margin:0">Progrès</h1>
     <div class="stats">
       <div class="stat"><b>${done}/${STAGES.length}</b><span>paliers</span></div>
@@ -1097,7 +1097,7 @@ function progressView() {
         <p class="small" style="margin:0">${esc(STAGES[lastTest.stage].title)} : ${Object.entries(lastTest.results).map(([k, v]) => `${esc(EXERCISES[k].name)} ${v} s`).join(", ")} ${lastTest.passed ? icon("check","inl") : "· à retenter"}${lastTest.certified ? ` <span class="cert-tag">vérifié</span>` : ""}</p>` : ""}
       ${repsBlock()}
       ${photos ? `<div class="kicker" style="margin-top:1.2dvh">Tests photo</div><div class="thumbs">${photos}</div>` : ""}
-      ${letters ? `<div class="kicker" style="margin-top:1.2dvh">Messages</div><div class="row letters">${letters}</div>` : ""}
+      <div class="kicker" style="margin-top:1.2dvh">Messages</div><div class="row letters"><button class="chip" data-noel>${icon("letter")} Noël</button>${letters}</div>
     </div>`;
 }
 

@@ -630,3 +630,35 @@ body.sandbox { --safe-t: calc(env(safe-area-inset-top, 0px) + 32px); }
 
 .sound-list { display: flex; flex-direction: column; gap: .8dvh; }
 .sound-list .btn { margin: 0; padding: 1.1dvh 12px; font-size: .95rem; justify-content: flex-start; }
+
+/* Messages de Noël (9 messages, un tap = le suivant) */
+.ns-replay { z-index: 60;
+  --text: #f1ecff; --muted: #b9b0d6; --accent: #c3aefc; --card: rgba(36, 28, 64, .78); --line: #3d3460; --gold: #e9c46e; --sun: #ffd54a;
+  background: radial-gradient(130% 80% at 50% 10%, #33236a, #160f2c 55%, #0b0816); color: var(--text); }
+.ns-wrap { cursor: pointer; }
+.ns-stage { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 0 6px; }
+.ns-card { text-align: center; display: flex; flex-direction: column; align-items: center; gap: 2dvh; max-width: 440px; animation: nsIn .45s ease both; }
+.ns-card.in-next { animation-name: nsNext; }
+.ns-card.in-prev { animation-name: nsPrev; }
+@keyframes nsIn { from { opacity: 0; transform: translateY(10px); } }
+@keyframes nsNext { from { opacity: 0; transform: translateX(28px); } }
+@keyframes nsPrev { from { opacity: 0; transform: translateX(-28px); } }
+.ns-env { width: 30vw; max-width: 120px; max-height: 16dvh; }
+.ns-env svg { width: 100%; height: auto; max-height: 16dvh; }
+.ns-title { margin: 0; font-family: Georgia, "Times New Roman", serif; font-size: 2rem; line-height: 1.2; color: var(--sun); }
+.ns-title.big { font-size: 2.4rem; }
+.ns-title .xmas { font-size: 2.9rem; }
+.ns-title .xmas-name { font-size: 1.8rem; }
+.ns-body { margin: 0; font-size: 1.25rem; line-height: 1.55; color: var(--text); }
+.ns-body b { color: var(--accent); }
+.ns-note { display: block; margin-top: 1.4dvh; font-size: 1rem; color: var(--muted); }
+.ns-src { display: block; margin-top: 1.4dvh; font-size: 1.05rem; color: var(--gold); font-weight: 600; letter-spacing: .02em; }
+.ns-from { margin: 0; color: var(--accent); font-style: italic; font-size: 1.3rem; font-family: Georgia, serif; }
+.ns-bottom { flex: none; display: grid; grid-template-columns: 48px 1fr 48px; grid-template-rows: auto auto; align-items: center; row-gap: 1.6dvh; min-height: 96px; }
+.ns-bottom .g-dots { grid-column: 2; grid-row: 1; }
+.ns-back { grid-column: 1; grid-row: 1; width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--line); background: var(--card); color: var(--text); display: flex; align-items: center; justify-content: center; padding: 0; }
+.ns-back svg { width: 22px; height: 22px; }
+.ns-tap { grid-column: 1 / -1; grid-row: 2; text-align: center; color: var(--muted); font-size: .95rem; animation: nsPulse 2.4s ease-in-out infinite; }
+.ns-go { grid-column: 1 / -1; grid-row: 2; }
+@keyframes nsPulse { 50% { opacity: .45; } }
+@media (max-height: 600px) { .ns-title { font-size: 1.6rem; } .ns-title.big { font-size: 1.9rem; } .ns-body { font-size: 1.08rem; } .ns-title .xmas { font-size: 2.3rem; } .ns-env { max-height: 11dvh; } }
