@@ -652,9 +652,16 @@ function gdb() {
     r.onerror = () => rej(r.error);
   }));
 }
-// Vide la galerie du mode essai uniquement (jamais celle de Damien)
-async function galleryClearSandbox() {
-  if (!SANDBOX) return;
+// Vide la galerie du mode en cours : base « calldam-sandbox » en essai et simulation, « calldam » en vrai.
+// Un essai ne touche donc jamais les photos de Damien.
+async function galleryClearSandbox() { if (SANDBOX) await galleryClear(); }
+async function galleryDelete(id) {
+  try {
+    const db = await gdb();
+    await new Promise((res) => { const tx = db.transaction("photos", "readwrite"); tx.objectStore("photos").delete(id); tx.oncomplete = res; tx.onerror = res; });
+  } catch {}
+}
+async function galleryClear() {
   try {
     const db = await gdb();
     await new Promise((res) => { const tx = db.transaction("photos", "readwrite"); tx.objectStore("photos").clear(); tx.oncomplete = res; tx.onerror = res; });
@@ -706,8 +713,17 @@ function showPhoto(it, url) {
   openOverlay(`<div class="runner-top"><span class="kicker">${esc(it.label)} · ${fmtDate(it.date)}</span><button class="icon-btn" id="x">${icon("close")}</button></div>
     <img class="photo-preview" src="${url}" alt="">${it.verdict ? `<p class="center small muted" style="margin:.8dvh 0 0">${esc(it.verdict)}</p>` : ""}`,
     `<div class="row"><a class="btn secondary" id="g-dl" href="${url}" download="${name}">${icon("download")} Télécharger</a>
-      ${canShare ? `<button class="btn" id="g-sh">${icon("share")} Partager</button>` : ""}</div>`);
+      ${canShare ? `<button class="btn" id="g-sh">${icon("share")} Partager</button>` : ""}</div>
+    <button class="btn ghost" id="g-del" style="color:var(--warn)">Supprimer la photo</button>`);
   $("#x").onclick = closeOverlay;
+  let delArmed = false;
+  $("#g-del").onclick = async (e) => {
+    if (!delArmed) { delArmed = true; e.currentTarget.textContent = "Touche encore pour supprimer"; return; }
+    await galleryDelete(it.id);
+    closeOverlay();
+    toast("Photo supprimée");
+    fillGallery();
+  };
   const sh = $("#g-sh");
   if (sh) sh.onclick = () => navigator.share({ files: [file], title: "calli-dami", text: `${it.label} · ${fmtDate(it.date)}` }).catch(() => {});
 }
@@ -1727,10 +1743,11 @@ function openSettings() {
   };
   let armed = false;
   $("#s-reset").onclick = (e) => {
-    if (!armed) { armed = true; e.target.textContent = "Touche encore pour confirmer"; return; }
+    if (!armed) { armed = true; e.target.textContent = "Touche encore : tout sera effacé, photos comprises"; return; }
+    e.target.disabled = true;
     state = defaultState();
     save();
-    closeOverlay();
+    galleryClear().finally(closeOverlay);
   };
 }
 
