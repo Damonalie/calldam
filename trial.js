@@ -56,6 +56,23 @@
     },
     voice: () => { started(); render(); openSettings(); },
     gallery: () => { started(); tab = "gallery"; render(); },
+    sons: () => {
+      started(); render();
+      const L = [["repOk", "Répétition validée (nez ou caméra)", () => { [1, 2, 3].forEach((n, i) => setTimeout(() => sfx.repOk(n), i * 450)); }],
+        ["setDone", "Série terminée", () => sfx.setDone()],
+        ["postureGood", "Posture devenue bonne", () => sfx.postureGood()],
+        ["postureBad", "Posture à corriger", () => sfx.postureBad()],
+        ["unseen", "Corps hors champ", () => sfx.unseen()],
+        ["success", "Test ou photo réussi", () => sfx.success()],
+        ["fail", "Test ou photo raté", () => sfx.fail()],
+        ["tick", "Décompte 3, 2, 1", () => [3, 2, 1].forEach((n, i) => setTimeout(() => sfx.tick(n), i * 600))],
+        ["go", "Top départ", () => sfx.go()], ["holdEnd", "Fin de tenue", () => sfx.holdEnd()],
+        ["sessionEnd", "Séance terminée", () => sfx.sessionEnd()], ["badge", "Nouveau badge", () => sfx.badge()]];
+      openOverlay(`<div class="runner-top"><span class="kicker">Tous les sons</span><button class="icon-btn" id="x">${icon("close")}</button></div>
+        <div class="sound-list">${L.map(([k, t], i) => `<button class="btn secondary" data-snd="${i}">${icon("music")} ${t}</button>`).join("")}</div>`);
+      $("#x").onclick = closeOverlay;
+      document.querySelectorAll("[data-snd]").forEach((b) => (b.onclick = () => { sfx.unlock(); L[+b.dataset.snd][2](); }));
+    },
     vacation: () => { started(); setVacation(true); render(); },
   };
   if (TRIES[t]) setTimeout(TRIES[t], 0);

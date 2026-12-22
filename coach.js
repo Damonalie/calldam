@@ -104,13 +104,13 @@ const TRIES = [
   ["session", "Séance guidée", "chrono, voix, sons"], ["reps", "Répétitions comptées", "caméra ou nez"], ["express", "Séance express", "2 minutes"], ["test", "Test de palier", "chrono, certifié si caméra"],
   ["tilt", "Capteur jambes", "L-sit, téléphone sur les cuisses"], ["cam", "Caméra posture", "corrections à la voix"], ["photo", "Analyse photo", "Claude juge la posture"],
   ["badges", "Badges", "gains et galerie"], ["letter", "Messages", "Noël et mot du coach"], ["gallery", "Galerie photos", ""],
-  ["vacation", "Mode vacances", ""], ["voice", "Sons et voix", "réglages"],
+  ["sons", "Tous les sons", "le code sonore de l'appli"], ["vacation", "Mode vacances", ""], ["voice", "Sons et voix", "réglages"],
 ];
 const GROUPS = [
   ["Le cadeau", ["son", "countdown", "gift", "paper", "pushups", "open", "equip", "noel"]],
   ["Les séances", ["session", "reps", "express", "test"]],
   ["Caméra et capteurs", ["cam", "tilt", "photo"]],
-  ["Le reste de l'appli", ["badges", "letter", "gallery", "vacation", "voice"]],
+  ["Le reste de l'appli", ["sons", "badges", "letter", "gallery", "vacation", "voice"]],
 ];
 const TRY = Object.fromEntries(TRIES.map((t) => [t[0], t]));
 $("#tries").innerHTML = GROUPS.map(([g, ks]) => `<details class="card group"><summary>${esc(g)}<span class="count">${ks.length}</span></summary><div class="tries">${ks.map((k) => {

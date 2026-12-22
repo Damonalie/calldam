@@ -457,6 +457,20 @@ function flipFacing() { state.settings.facing = camFacing() === "user" ? "enviro
 const camTools = () => `<button class="cam-flip" type="button" aria-label="Changer de caméra">${icon("flip")}</button><span class="det-dot" title="Détection"></span>`;
 function detMark(root, on) { const d = root && root.querySelector(".det-dot"); if (d) d.classList.toggle("on", !!on); }
 
+// Buzzer grave et court : « pas bon »
+function buzzer(dur = 0.2, vol = 0.16) {
+  if (!state.settings.sound) return;
+  try {
+    const c = ctx(), t = c.currentTime;
+    const o = c.createOscillator(), o2 = c.createOscillator(), f = c.createBiquadFilter(), g = c.createGain();
+    o.type = "sawtooth"; o.frequency.value = 110; o2.type = "square"; o2.frequency.value = 116;
+    f.type = "lowpass"; f.frequency.value = 900;
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.015);
+    g.gain.setValueAtTime(vol, t + dur - 0.04); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(f); o2.connect(f); f.connect(g).connect(c.destination);
+    o.start(t); o2.start(t); o.stop(t + dur + 0.02); o2.stop(t + dur + 0.02);
+  } catch {}
+}
 const sfx = {
   unlock() { try { ctx(); } catch {} },
   tick(n) { bell(76 + (3 - n) * 2, 0, 0.18, 0.14); },
@@ -473,7 +487,13 @@ const sfx = {
     let at = 0;
     v.forEach((chord) => { chord.forEach((n) => bell(n, at, 1.1, 0.16)); at += 0.22; });
   },
-  fail() { seq([76, 72], 0.18, 0.6, 0.14); },
+  fail() { buzzer(0.55); },
+  // --- Code sonore commun (nez, caméra, capteur, tests) ---
+  repOk(n = 1) { const m = 79 + Math.min(n - 1, 9) * 2; bell(m, 0, 0.28, 0.2); bell(m + 12, 0.01, 0.18, 0.06); },
+  setDone() { seq([79, 84, 88, 91], 0.085, 0.55, 0.19); },
+  postureGood() { bell(76, 0, 0.3, 0.16); bell(83, 0.11, 0.42, 0.17); },
+  postureBad() { buzzer(0.2); },
+  unseen() { bell(69, 0, 0.07, 0.1); bell(69, 0.14, 0.07, 0.1); },
   badge() {
     const pent = [84, 86, 88, 91, 93, 96, 98, 100];
     for (let i = 0; i < 7; i++) bell(pick(pent), i * 0.06, 0.5, 0.1);
@@ -1377,7 +1397,7 @@ function bindRunner() {
   on("btn-intro-go", goFromIntro);
   on("btn-pause", togglePause);
   on("btn-skip", skip);
-  on("btn-reps", () => { const st = stepAt(RUN.i); recordReps(st.b.ex, st.b.value, "self"); sfx.rep(); afterSet(); });
+  on("btn-reps", () => { const st = stepAt(RUN.i); recordReps(st.b.ex, st.b.value, "self"); sfx.setDone(); afterSet(); });
   on("btn-sw-start", startStopwatch);
   on("btn-sw-stop", () => {
     clearTick();

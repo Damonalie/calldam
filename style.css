@@ -627,3 +627,6 @@ body.sandbox { --safe-t: calc(env(safe-area-inset-top, 0px) + 32px); }
 .sandbox-bar .sb-tag, .sandbox-bar .sim-flag { margin-left: auto; }
 .sandbox-bar .sb-tag { text-transform: uppercase; letter-spacing: .06em; font-size: .68rem; opacity: .7; }
 .sandbox-bar .sim-flag { background: #2a1d00; color: #e9c46e; }
+
+.sound-list { display: flex; flex-direction: column; gap: .8dvh; }
+.sound-list .btn { margin: 0; padding: 1.1dvh 12px; font-size: .95rem; justify-content: flex-start; }

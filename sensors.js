@@ -32,6 +32,15 @@ const REP_RULES = {
 };
 const HORIZONTAL_EX = new Set(["lean", "tuckAssist", "frog", "tuck", "adv", "oneLeg", "straddleLean", "straddle", "full", "tuckFL", "hollow"]);
 // Moyenne glissante des points du squelette (réduit le tremblement image par image)
+// Sons de posture : seulement quand le verdict change, buzzer au plus toutes les 4 s
+function postureSound(j) {
+  if (!RUN || !sensorActivePhase() || RUN.paused) return;
+  const now = Date.now();
+  if (j.ok) { sfx.postureGood(); return; }
+  if (now - (SENS.lastBuzz || 0) < 4000) return;
+  SENS.lastBuzz = now;
+  if (j.unseen) sfx.unseen(); else sfx.postureBad();
+}
 function smoothLm(prev, L, a = 0.35) {
   if (!prev || prev.length !== L.length) return L.map((p) => ({ ...p, visibility: p.visibility ?? 1 }));
   return L.map((p, i) => ({ x: prev[i].x + a * (p.x - prev[i].x), y: prev[i].y + a * (p.y - prev[i].y), z: p.z, visibility: prev[i].visibility + a * ((p.visibility ?? 1) - prev[i].visibility) }));
@@ -75,7 +84,7 @@ function sensorChips(ex) {
   const m = state.settings.sensor || "off";
   const opts = [["off", "Sans aide"], ...(TILT_EX.has(ex) ? [["tilt", "Capteur jambes"]] : []), ...(SENSOR_RULES[ex] ? [["cam", "Caméra"]] : [])];
   if (opts.length < 2) return "";
-  const help = m === "tilt" ? "Pose le téléphone à plat sur tes cuisses, écran vers le haut : il bipe doucement tant que tes jambes sont à l'horizontale."
+  const help = m === "tilt" ? "Pose le téléphone à plat sur tes cuisses, écran vers le haut : deux notes quand tes jambes sont à l'horizontale, un buzzer quand elles tombent."
     : m === "cam" ? "Pose le téléphone debout à 2 m, de profil : la caméra suit ta posture et te corrige à la voix. Rien ne quitte le téléphone." : "";
   return `<div class="sens-pick"><div class="row" style="gap:6px">${opts.map(([k, l]) => `<button class="chip ${m === k ? "on" : ""}" data-sens="${k}">${l}</button>`).join("")}</div>
     ${help ? `<p class="tiny muted" style="margin:.5dvh 0 0">${help}</p>` : ""}</div>`;
@@ -144,7 +153,7 @@ function tiltRun(ex) {
   RUN.sens = RUN.sens || { ok: 0, total: 0, kind: "tilt" };
   const fig = $("#overlay .runner-fig");
   if (fig) fig.insertAdjacentHTML("afterend", `<div class="sens-badge" id="sens-b">Capteur jambes</div>`);
-  SENS.bad = null; SENS.badSince = 0;
+  SENS.bad = null; SENS.badSince = 0; SENS.tiltOk = null;
   SENS.beep = setInterval(() => {
     if (!RUN || !sensorActivePhase() || RUN.paused) return;
     const { beta, gamma, t } = SENS.last;
@@ -155,8 +164,8 @@ function tiltRun(ex) {
     RUN.sens.total++;
     if (level) {
       RUN.sens.ok++;
+      if (SENS.tiltOk !== true) { SENS.tiltOk = true; sfx.postureGood(); }
       SENS.bad = null;
-      bell(91, 0, 0.09, 0.05);
       if (b) { b.textContent = "Horizontal"; b.className = "sens-badge ok"; }
     } else {
       // Haut du téléphone vers la tête : beta < 0 = tête plus basse que les hanches
@@ -164,7 +173,8 @@ function tiltRun(ex) {
         : Math.abs(gamma) > 14 ? "Reste bien droit, tu penches" : beta < 0 ? "Hanches trop hautes" : "Remonte les hanches";
       if (b) { b.textContent = msg; b.className = "sens-badge ko"; }
       if (SENS.bad !== msg) { SENS.bad = msg; SENS.badSince = Date.now(); }
-      if (Date.now() - SENS.badSince > 700 && Date.now() - SENS.lastSay > 3500) { SENS.lastSay = Date.now(); bell(64, 0, 0.18, 0.12); say(msg); }
+      if (Date.now() - SENS.badSince > 500 && SENS.tiltOk !== false && Date.now() - (SENS.lastBuzz || 0) > 4000) { SENS.tiltOk = false; SENS.lastBuzz = Date.now(); sfx.postureBad(); }
+      if (Date.now() - SENS.badSince > 900 && Date.now() - SENS.lastSay > 3500) { SENS.lastSay = Date.now(); say(msg); }
     }
   }, 250);
 }
@@ -184,7 +194,7 @@ async function camRun(ex) {
   $(".live-mirror", fig).append(SENS.video, SENS.canvas);
   if (SENS.video.srcObject && SENS.video.paused) SENS.video.play().catch(() => {});
   SENS.ex = ex;
-  if (sensorActivePhase()) { RUN.sens = RUN.sens || { ok: 0, total: 0, kind: "cam" }; SENS.goodSince = 0; SENS.praised = false; SENS.bad = null; SENS.testGood = 0; }
+  if (sensorActivePhase()) { RUN.sens = RUN.sens || { ok: 0, total: 0, kind: "cam" }; SENS.goodSince = 0; SENS.praised = false; SENS.bad = null; SENS.testGood = 0; SENS.v = null; }
   const cue = (t, cls = "") => { SENS.cue = t; const c = $("#live-cue"); if (c) { c.textContent = t; c.className = "live-cue " + cls; } };
   if (SENS.stream || SENS.loading) return;
   SENS.loading = true;
@@ -289,9 +299,9 @@ function camLoop(cue) {
     const raw = judge(SENS.sm, SENS.ex, W, H);
     const now0 = Date.now();
     const key = raw.ok ? "ok" : raw.msg;
-    if (!SENS.v || SENS.v.key === key) { SENS.v = { key, j: raw }; SENS.pend = null; }
+    if (!SENS.v || SENS.v.key === key) { if (!SENS.v && raw.ok) postureSound(raw); SENS.v = { key, j: raw }; SENS.pend = null; }
     else if (!SENS.pend || SENS.pend.key !== key) SENS.pend = { key, since: now0 };
-    else if (now0 - SENS.pend.since > 400) { SENS.v = { key, j: raw }; SENS.pend = null; }
+    else if (now0 - SENS.pend.since > 400) { SENS.v = { key, j: raw }; SENS.pend = null; postureSound(raw); }
     const j = { ...SENS.v.j, pts: raw.pts };
     if (!active && raw.unseen === undefined && W < H && HORIZONTAL_EX.has(SENS.ex) && !SENS.tipShown) { SENS.tipShown = true; say("Astuce : pose le téléphone couché, je te verrai mieux"); }
     g.strokeStyle = j.ok ? "rgba(120,220,160,.95)" : "rgba(240,168,104,.95)";
@@ -314,7 +324,7 @@ function camLoop(cue) {
         SENS.testGood = 0;
         const stop = $("#btn-sw-stop");
         const why = j.unseen ? "Je ne te vois plus" : "Posture cassée";
-        if (stop) { cue(why + " : chrono arrêté", "ko"); say(why + ", chrono arrêté"); stop.click(); }
+        if (stop) { cue(why + " : chrono arrêté", "ko"); buzzer(0.5); say(why + ", chrono arrêté"); stop.click(); }
         return;
       }
     }
@@ -388,7 +398,7 @@ function repHit() {
   const n = RUN.repCount.n;
   const el = $("#rep-n");
   if (el) { el.textContent = n; el.classList.remove("bump"); void el.offsetWidth; el.classList.add("bump"); }
-  sfx.rep();
+  if (n >= st.b.value) sfx.setDone(); else sfx.repOk(n);
   buzz(20);
   if (n >= st.b.value) {
     RUN.verified = (RUN.verified || 0) + 1;

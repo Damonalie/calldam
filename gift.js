@@ -559,7 +559,7 @@ function repDone(n, total = 5) {
   dots.forEach((d, i) => d.classList.toggle("on", i < n));
   const mini = $(".mini-box", GIFT);
   if (mini) { mini.classList.remove("jolt"); void mini.offsetWidth; mini.classList.add("jolt"); mini.style.setProperty("--lift", `${n * 3}px`); }
-  if (n >= total) sfx.success(); else { bell(67 + n * 3, 0, 0.3, 0.24); bell(79 + n * 3, 0.07, 0.35, 0.16); }
+  if (n >= total) sfx.setDone(); else sfx.repOk(n);
   buzz(25);
   say(["Une", "Deux", "Trois", "Quatre", "Cinq !"][n - 1] || String(n));
   if (n >= total) {
