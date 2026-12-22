@@ -96,7 +96,7 @@ function simPanel(flag) {
     if (typeof giftHide === "function") giftHide();
   };
   const nextDay = (n = 1) => { const d = new Date(Date.now() + n * DAY); d.setHours(18, 0, 0, 0); setNow(d.getTime()); };
-  const preXmas = (iso) => { localStorage.removeItem("calldam.sim"); setNow(new Date(iso).getTime()); reload(); };
+  const preXmas = async (iso) => { localStorage.removeItem("calldam.sim"); setNow(new Date(iso).getTime()); await galleryClearSandbox(); reload(); };
 
   // Le badge « Simu » en haut sert de bouton : rien ne masque le contenu
   const btn = flag;
@@ -140,6 +140,6 @@ function simPanel(flag) {
     if (a === "x24") preXmas("2026-12-24T18:00:00+01:00");
     if (a === "x25") preXmas("2026-12-24T23:59:45+01:00");
     if (a === "now") { localStorage.removeItem("calldam.sim.offset"); reload(); }
-    if (a === "reset") { localStorage.removeItem("calldam.sim"); localStorage.removeItem("calldam.sim.offset"); reload(); }
+    if (a === "reset") { localStorage.removeItem("calldam.sim"); localStorage.removeItem("calldam.sim.offset"); galleryClearSandbox().then(reload); }
   };
 }

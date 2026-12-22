@@ -630,6 +630,14 @@ function gdb() {
     r.onerror = () => rej(r.error);
   }));
 }
+// Vide la galerie du mode essai uniquement (jamais celle de Damien)
+async function galleryClearSandbox() {
+  if (!SANDBOX) return;
+  try {
+    const db = await gdb();
+    await new Promise((res) => { const tx = db.transaction("photos", "readwrite"); tx.objectStore("photos").clear(); tx.oncomplete = res; tx.onerror = res; });
+  } catch {}
+}
 async function galleryAdd({ label, dataUrl, verdict = "", kind = "" }) {
   try {
     const blob = await (await fetch(dataUrl)).blob();
