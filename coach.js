@@ -32,7 +32,7 @@ function describe(e) {
     case "express": return `Séance express${extra(p)}`;
     case "badge": return `Badge : ${(p.ids || []).map((id) => (BADGES.find((b) => b.id === id) || {}).name || id).join(", ")}`;
     case "photo": return `Photo ${p.milestone} · ${p.passed ? "validée" : p.verdict || "à revoir"}`;
-    case "cadeau": return `Cadeau : étape ${p.step}${p.n ? ` (${p.n} pompes)` : ""}`;
+    case "cadeau": return `Cadeau : étape ${p.step}${p.k ? ` (${p.k})` : ""}${p.n ? ` (${p.n} pompes)` : ""}`;
     case "materiel": return `Matériel ${p.k === "par" ? "parallettes" : "barre"} : ${p.ok ? (p.trust ? "validé sur parole" : "validé par Claude") : "non reconnu"}`;
     case "message_lu": return /^w\d+$/.test(p.id) ? "A lu le mot du coach" : `A lu ton message « ${p.id} »`;
     case "record": return `Record : ${p.name || p.ex} ${p.value} s`;
@@ -99,7 +99,7 @@ $("#more").onclick = () => { shown += 30; renderEvents(); };
 
 const TRIES = [
   ["sim", "Simulation jour après jour", "avance le temps, séances et tests auto"],
-  ["son", "Monte le son", "écran d'entrée"], ["countdown", "Compte à rebours", "avant le 25 à minuit"], ["gift", "Cadeau complet", "rubans, papier, pompes, ouverture"], ["paper", "Papier à déchirer", ""], ["pushups", "5 pompes", "le nez sur l'écran"],
+  ["son", "Monte le son", "écran d'entrée"], ["countdown", "Compte à rebours", "avant le 25 à minuit"], ["gift", "Cadeau complet", "rubans, papier, cadenas, pompes, ouverture"], ["paper", "Papier à déchirer", ""], ["lock", "Le cadenas", "4 énigmes : Mochi, le BG, l'envers, le papier"], ["pushups", "5 pompes", "le nez sur l'écran"],
   ["open", "Ouverture de la boîte", ""], ["equip", "Photo du matériel", "vérifiée par Claude"], ["noel", "Joyeux Noël", "les 9 messages"],
   ["session", "Séance guidée", "chrono, voix, sons"], ["reps", "Répétitions comptées", "caméra ou nez"], ["express", "Séance express", "2 minutes"], ["test", "Test de palier", "chrono, certifié si caméra"],
   ["tilt", "Capteur jambes", "L-sit, téléphone sur les cuisses"], ["cam", "Caméra posture", "corrections à la voix"], ["photo", "Analyse photo", "Claude juge la posture"],
@@ -107,7 +107,7 @@ const TRIES = [
   ["sons", "Tous les sons", "le code sonore de l'appli"], ["vacation", "Mode vacances", ""], ["voice", "Sons et voix", "réglages"],
 ];
 const GROUPS = [
-  ["Le cadeau", ["son", "countdown", "gift", "paper", "pushups", "open", "equip", "noel"]],
+  ["Le cadeau", ["son", "countdown", "gift", "paper", "lock", "pushups", "open", "equip", "noel"]],
   ["Les séances", ["session", "reps", "express", "test"]],
   ["Caméra et capteurs", ["cam", "tilt", "photo"]],
   ["Le reste de l'appli", ["sons", "badges", "letter", "gallery", "vacation", "voice"]],

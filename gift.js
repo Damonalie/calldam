@@ -1,9 +1,9 @@
 /* calli-dami : déballage du cadeau au premier lancement.
-   Étapes : rubans → papier → boîte qui résiste (5 pompes) → ouverture → photos du matériel → Joyeux Noël. */
+   Étapes : rubans → papier → cadenas (4 énigmes) → boîte qui résiste (5 pompes) → ouverture → photos du matériel → Joyeux Noël. */
 "use strict";
 
 const GIFT = $("#gift");
-const GIFT_STEPS = ["ribbons", "paper", "box", "open", "equip", "intro"];
+const GIFT_STEPS = ["ribbons", "paper", "lock", "box", "open", "equip", "intro"];
 let giftCleanup = [];
 let giftSnowLayer = null;
 const gst = () => (state.gift = state.gift || { step: "ribbons", equip: {} });
@@ -25,6 +25,10 @@ function giftShow() {
   if (countdownActive(q)) { drawCountdown(); return; }
   if (GIFT_STEPS.includes(q.get("gift"))) gst().step = q.get("gift");
   if (!GIFT_STEPS.includes(gst().step)) gst().step = "ribbons";
+  // Une analyse en cours ne survit pas à une fermeture de l'appli : on libère les boutons
+  Object.values(gst().equip || {}).forEach((e) => { if (e && e.busy) { e.busy = false; e.msg = e.msg || "Photo non vérifiée : reprends-la."; } });
+  const lk = gst().lock;
+  if (lk) Object.values(lk.r || {}).forEach((x) => { if (x && x.busy) { x.busy = false; x.msg = x.msg || "Photo non vérifiée : reprends-la."; } });
   document.body.classList.add("gifting");
   GIFT.hidden = false;
   if (!GIFT.dataset.snow) makeSnow();
@@ -64,7 +68,7 @@ function giftFinish(silent = false) {
 function giftDraw() {
   giftClean();
   const s = gst().step;
-  ({ ribbons: drawRibbons, paper: drawPaper, box: drawBox, open: drawOpen, equip: drawEquip, intro: drawIntro })[s]();
+  ({ ribbons: drawRibbons, paper: drawPaper, lock: drawLock, box: drawBox, open: drawOpen, equip: drawEquip, intro: drawIntro })[s]();
   fitGift();
 }
 // Écran sans défilement : on réduit la boîte, puis on passe en mode compact si besoin
@@ -484,7 +488,7 @@ function drawPaper() {
       for (let i = 0; i < 10; i++) setTimeout(() => { const b = cv.getBoundingClientRect(); scrap(b.left + Math.random() * b.width, b.top + Math.random() * b.height); }, i * 40);
       gsfx.whoosh();
       sfx.go();
-      setTimeout(() => giftStep("box"), 700);
+      setTimeout(() => giftStep("lock"), 700);
     }
   };
   const down = (e) => { e.preventDefault(); sfx.unlock(); cv.setPointerCapture(e.pointerId); last = pos(e); tear(last, { x: last.x + 1, y: last.y + 1 }); $(".hand", GIFT).style.opacity = 0; };
@@ -504,6 +508,286 @@ function drawPaper() {
   cv.addEventListener("pointermove", move);
   cv.addEventListener("pointerup", up);
   cv.addEventListener("pointercancel", up);
+}
+
+/* ---------- 2 bis. Le cadenas de la boîte : 4 énigmes, 4 lettres ----------
+   Chaque énigme donne une lettre ; il faut ensuite les remettre dans l'ordre : LSIT. */
+const LOCK_WORD = "LSIT";
+const RIDDLES = {
+  dog: { letter: "T", name: "Le gardien", ico: "camera",
+    text: "Long, bas sur pattes, il est persuadé de diriger l'appart. Photographie-le.",
+    hints: ["Il s'appelle Mochi.", "Cherche du côté des coussins, des genoux ou de la gamelle."] },
+  bg: { letter: "I", name: "Le complice", ico: "camera",
+    text: "Photographie le plus BG de la pièce. Indice : ce n'est pas toi.",
+    hints: ["C'est lui qui t'a offert ce cadeau.", "Il est sûrement juste à côté de toi, l'air faussement innocent."] },
+  flip: { letter: "L", name: "Le monde à l'envers", ico: "flip",
+    text: "Ce message ne se lit pas comme ça…",
+    hints: ["Et si c'était toi qui le regardais dans le mauvais sens ?", "Retourne complètement le téléphone, tête en bas."] },
+  scraps: { letter: "S", name: "Les restes du papier", ico: "spark",
+    text: "Quelque chose est resté coincé sous les morceaux de papier. Écarte-les du doigt.",
+    hints: ["Fais glisser les morceaux vers les bords.", "Regarde bien au centre."] },
+};
+const RIDDLE_ORDER = ["dog", "bg", "flip", "scraps"];
+const lockSt = () => { const g = gst(); g.lock = g.lock || { r: {}, sub: null, tries: 0 }; g.lock.r = g.lock.r || {}; return g.lock; };
+const rSt = (k) => { const l = lockSt(); return (l.r[k] = l.r[k] || {}); };
+const lockGot = () => RIDDLE_ORDER.filter((k) => rSt(k).got);
+
+function padlockSVG(open = false) {
+  return `<svg class="padlock ${open ? "open" : ""}" viewBox="0 0 120 130" aria-hidden="true">
+    <path class="shackle" d="M34 58V40a26 26 0 0 1 52 0v18" fill="none" stroke="#e9c46e" stroke-width="11" stroke-linecap="round"/>
+    <rect x="16" y="56" width="88" height="66" rx="14" fill="#8e6cf0"/><rect x="16" y="56" width="88" height="18" rx="9" fill="#a68af5"/>
+    <circle cx="60" cy="88" r="9" fill="#2a1f55"/><rect x="56" y="92" width="8" height="16" rx="3" fill="#2a1f55"/></svg>`;
+}
+function lockSlots(fill) {
+  return `<div class="lk-slots">${[0, 1, 2, 3].map((i) => `<span class="${fill[i] ? "on" : ""}">${fill[i] || ""}</span>`).join("")}</div>`;
+}
+
+function drawLock() {
+  const l = lockSt();
+  if (l.sub === "final") return drawLockFinal();
+  if (l.sub && RIDDLES[l.sub]) return drawRiddle(l.sub);
+  const got = lockGot();
+  giftFrame("Boîte verrouillée", "Un cadenas à 4 lettres. Chaque énigme t'en donne une.",
+    `<div class="lk-hub">${padlockSVG()}
+      ${lockSlots(got.map((k) => RIDDLES[k].letter))}
+      <div class="lk-grid">${RIDDLE_ORDER.map((k, i) => {
+        const st = rSt(k);
+        return `<button class="lk-card ${st.got ? "done" : ""}" data-r="${k}">
+          <span class="lk-n">${st.got ? `<b>${RIDDLES[k].letter}</b>` : i + 1}</span>
+          <span class="lk-name">${RIDDLES[k].name}</span>
+          <span class="lk-st">${st.got ? "Résolue" : st.busy ? "Claude regarde…" : "À résoudre"}</span></button>`;
+      }).join("")}</div></div>`,
+    `<button class="btn" id="lk-open" ${got.length === 4 ? "" : "disabled"}>${got.length === 4 ? "Ouvrir le cadenas" : `${got.length} lettre${got.length > 1 ? "s" : ""} sur 4`}</button>`);
+  GIFT.querySelectorAll("[data-r]").forEach((b) => (b.onclick = () => { l.sub = b.dataset.r; save(); sfx.rep(); drawLock(); }));
+  $("#lk-open").onclick = () => { l.sub = "final"; save(); sfx.go(); drawLock(); };
+}
+
+function riddleWin(k, note) {
+  const st = rSt(k);
+  st.got = true; st.busy = false; if (note) st.note = note;
+  save();
+  logEvent("cadeau", { step: "enigme", k });
+  sfx.success();
+  const l = lockSt();
+  // Le petit mot de Claude se lit d'abord, puis la lettre apparaît par-dessus
+  setTimeout(() => {
+    const f = $(".g-stage", GIFT);
+    if (!f || gst().step !== "lock" || l.sub !== k) return;
+    const pop = document.createElement("div");
+    pop.className = "lk-pop";
+    pop.innerHTML = `<span>Lettre trouvée</span><b>${RIDDLES[k].letter}</b>`;
+    f.appendChild(pop);
+  }, note ? 1800 : 300);
+  setTimeout(() => { if (gst().step === "lock" && l.sub === k) { l.sub = null; save(); drawLock(); } }, note ? 3600 : 1800);
+}
+
+function riddleBottom(k, extra = "") {
+  const st = rSt(k), R = RIDDLES[k];
+  const hintN = st.hint || 0;
+  const canSkip = (st.fails || 0) >= 2 || (st.skipOk && !st.got);
+  return `${extra}
+    <p class="lk-hint" ${hintN ? "" : "hidden"}>${R.hints.slice(0, hintN).map(esc).join("<br>")}</p>
+    <div class="row lk-row">
+      <button class="btn ghost light" id="lk-back">${icon("back")} Énigmes</button>
+      ${hintN < R.hints.length ? `<button class="btn ghost light" id="lk-hint">Un indice</button>` : ""}
+      ${canSkip ? `<button class="btn ghost light" id="lk-skip">Passer</button>` : ""}
+    </div>`;
+}
+function bindRiddleBottom(k) {
+  const st = rSt(k), l = lockSt();
+  $("#lk-back").onclick = () => { l.sub = null; save(); sfx.rep(); drawLock(); };
+  const h = $("#lk-hint"); if (h) h.onclick = () => { st.hint = (st.hint || 0) + 1; save(); bell(76, 0, .4, .1); drawRiddle(k); };
+  const s = $("#lk-skip"); if (s) s.onclick = () => riddleWin(k, `On passe ! La lettre est ${RIDDLES[k].letter}.`);
+}
+
+function drawRiddle(k) {
+  const st = rSt(k), R = RIDDLES[k];
+  if (st.got) { lockSt().sub = null; save(); return drawLock(); }
+  if (k === "dog" || k === "bg") return drawPhotoRiddle(k);
+  if (k === "flip") return drawFlipRiddle();
+  return drawScrapsRiddle();
+}
+
+/* Énigmes photo : vérifiées par Claude, acceptées d'office sans réseau */
+function drawPhotoRiddle(k) {
+  const st = rSt(k), R = RIDDLES[k];
+  const status = st.busy ? `<p class="lk-msg"><i class="dot-spin"></i> Claude regarde ta photo…</p>`
+    : st.msg ? `<p class="lk-msg ko">${esc(st.msg)}</p>` : "";
+  giftFrame(R.name, "", `<div class="lk-riddle">
+      <p class="lk-text">${esc(R.text)}</p>
+      ${st.thumb ? `<img class="lk-thumb" src="${st.thumb}" alt="">` : `<div class="lk-ico">${icon("camera")}</div>`}
+      ${status}</div>`,
+    riddleBottom(k, `<label class="btn ${st.busy ? "disabled" : ""}">${icon("camera")} ${st.thumb ? "Reprendre une photo" : "Prendre la photo"}<input type="file" accept="image/*" capture="environment" id="lk-file" hidden ${st.busy ? "disabled" : ""}></label>`));
+  bindRiddleBottom(k);
+  $("#lk-file").onchange = (e) => { const f = e.target.files[0]; if (f) checkRiddlePhoto(k, f); };
+}
+async function checkRiddlePhoto(k, file) {
+  const st = rSt(k);
+  let full, thumb;
+  try { ({ full, thumb } = await readPhoto(file)); } catch { toast("Impossible de lire cette photo"); return; }
+  Object.assign(st, { busy: true, thumb, msg: "" });
+  save();
+  if (lockSt().sub === k) drawRiddle(k);
+  const label = k === "dog" ? "Énigme : le gardien" : "Énigme : le complice";
+  const galId = await galleryAdd({ label, dataUrl: full, verdict: "Énigme · vérification…", kind: "enigme" });
+  const r = await analysePhoto({ kind: "riddle", milestone: "enigme_" + k, exercise: k === "dog" ? "dog" : "person", criteria: [], image: full.split(",")[1] });
+  st.busy = false;
+  const here = () => gst().step === "lock" && lockSt().sub === k;
+  if (!r.data) {
+    galleryVerdict(galId, "Énigme (non vérifiée)");
+    if (here()) riddleWin(k, "Je n'arrive pas à vérifier, mais je te fais confiance !"); else { st.got = true; save(); }
+    return;
+  }
+  if (r.data.verdict === "valide" || r.data.verdict === "presque") {
+    galleryVerdict(galId, "Énigme résolue");
+    st.msg = "";
+    save();
+    if (here()) { const m = $(".lk-msg", GIFT) || document.createElement("p"); m.className = "lk-msg ok"; m.textContent = r.data.summary || "Validé !"; $(".lk-riddle", GIFT).appendChild(m); riddleWin(k, r.data.summary || "Validé !"); }
+    else { st.got = true; save(); }
+    return;
+  }
+  galleryVerdict(galId, "Énigme : raté");
+  st.fails = (st.fails || 0) + 1;
+  st.msg = r.data.summary || "Hmm, ce n'est pas ça. Essaie encore !";
+  save();
+  sfx.fail();
+  if (here()) drawRiddle(k);
+}
+
+/* Le monde à l'envers : le texte est dessiné tête en bas ; le capteur de mouvement voit le téléphone se retourner.
+   Le texte est retourné dans la page elle-même, donc la rotation automatique de l'écran ne le remet pas à l'endroit
+   (les téléphones ne pivotent pas l'affichage tête en bas). */
+function drawFlipRiddle() {
+  const k = "flip", st = rSt(k), R = RIDDLES[k];
+  giftFrame(R.name, "", `<div class="lk-riddle">
+      <p class="lk-text">${esc(R.text)}</p>
+      <div class="lk-flip"><p>Bravo, tu as trouvé :<br>ta lettre est le <b>L</b>.<br>Remets le téléphone à l'endroit !</p></div></div>`,
+    riddleBottom(k));
+  bindRiddleBottom(k);
+  let ref = null, flippedAt = 0, seenFlip = false;
+  const onMotion = (e) => {
+    const g = e.accelerationIncludingGravity;
+    if (!g || g.y == null) return;
+    const y = g.y;
+    if (ref === null) { if (Math.abs(y) > 6) ref = Math.sign(y); return; }
+    const flipped = Math.sign(y) === -ref && Math.abs(y) > 6;
+    const now = performance.now();
+    if (flipped) { if (!flippedAt) flippedAt = now; if (now - flippedAt > 500 && !seenFlip) { seenFlip = true; bell(88, 0, .5, .14); buzz(40); } }
+    else flippedAt = 0;
+    if (seenFlip && Math.sign(y) === ref && Math.abs(y) > 6) { cleanup(); riddleWin(k); }
+  };
+  const cleanup = () => window.removeEventListener("devicemotion", onMotion);
+  window.addEventListener("devicemotion", onMotion);
+  // iPhone : le capteur demande une autorisation, donnée au premier toucher (ailleurs, l'écoute marche déjà)
+  if (typeof DeviceMotionEvent !== "undefined" && typeof DeviceMotionEvent.requestPermission === "function") {
+    const ask = () => { DeviceMotionEvent.requestPermission().catch(() => {}); GIFT.removeEventListener("click", ask, true); };
+    GIFT.addEventListener("click", ask, true);
+    giftCleanup.push(() => GIFT.removeEventListener("click", ask, true));
+  }
+  giftCleanup.push(cleanup);
+  // Sans capteur (ou s'il ne répond pas) : on peut passer au bout de 25 s
+  const t = setTimeout(() => { if (!st.got && !st.skipOk) { st.skipOk = true; save(); if (lockSt().sub === k) drawRiddle(k); } }, 25000);
+  giftCleanup.push(() => clearTimeout(t));
+}
+
+/* Les restes du papier : écarter les morceaux pour trouver la lettre */
+function drawScrapsRiddle() {
+  const k = "scraps", st = rSt(k), R = RIDDLES[k];
+  giftFrame(R.name, "", `<div class="lk-riddle">
+      <p class="lk-text">${esc(R.text)}</p>
+      <div class="lk-pile"><b class="lk-hidden">S</b></div></div>`,
+    riddleBottom(k));
+  bindRiddleBottom(k);
+  const pile = $(".lk-pile", GIFT), letter = $(".lk-hidden", GIFT);
+  const W = pile.clientWidth, H = pile.clientHeight;
+  const cols = ["#5a3db3", "#6447c0", "#4b33a0", "#7253cf"];
+  const pieces = [];
+  for (let i = 0; i < 16; i++) {
+    const p = document.createElement("i");
+    p.className = "lk-scrap";
+    const w = 60 + Math.random() * 50, h = 50 + Math.random() * 45;
+    const pts = Array.from({ length: 6 }, (_, j) => { const a = (j / 6) * Math.PI * 2; const rr = 38 + Math.random() * 14; return `${50 + Math.cos(a) * rr}% ${50 + Math.sin(a) * rr}%`; }).join(",");
+    const x = W / 2 - w / 2 + (Math.random() - .5) * W * .35, y = H / 2 - h / 2 + (Math.random() - .5) * H * .35;
+    p.style.cssText = `width:${w}px;height:${h}px;left:${x}px;top:${y}px;background:${cols[i % 4]};clip-path:polygon(${pts});transform:rotate(${(Math.random() - .5) * 60}deg)`;
+    pile.appendChild(p);
+    pieces.push(p);
+  }
+  let drag = null, done = false, lastRip = 0;
+  const covered = () => {
+    const lr = letter.getBoundingClientRect();
+    const cx = lr.left + lr.width / 2, cy = lr.top + lr.height / 2, m = Math.min(lr.width, lr.height) * 0.35;
+    return pieces.some((p) => { const r = p.getBoundingClientRect(); return r.right > cx - m && r.left < cx + m && r.bottom > cy - m && r.top < cy + m; });
+  };
+  pile.onpointerdown = (e) => {
+    const p = e.target.closest(".lk-scrap");
+    if (!p || done) return;
+    e.preventDefault();
+    pile.setPointerCapture(e.pointerId);
+    drag = { p, x: e.clientX, y: e.clientY, l: parseFloat(p.style.left), t: parseFloat(p.style.top) };
+    pile.appendChild(p);
+  };
+  pile.onpointermove = (e) => {
+    if (!drag) return;
+    drag.p.style.left = drag.l + e.clientX - drag.x + "px";
+    drag.p.style.top = drag.t + e.clientY - drag.y + "px";
+    const now = performance.now();
+    if (now - lastRip > 160) { lastRip = now; gsfx.rip(); }
+  };
+  pile.onpointerup = pile.onpointercancel = () => {
+    if (!drag) return;
+    drag = null;
+    if (!done && !covered()) {
+      done = true;
+      letter.classList.add("found");
+      riddleWin(k);
+    }
+  };
+  const t = setTimeout(() => { if (!st.got && !st.skipOk) { st.skipOk = true; save(); } }, 30000);
+  giftCleanup.push(() => clearTimeout(t));
+}
+
+/* Le final : remettre les lettres dans l'ordre, une silhouette en L-sit sert d'indice */
+function drawLockFinal() {
+  const l = lockSt();
+  const shuffled = l.shuf || (l.shuf = ["T", "S", "L", "I"]);
+  let pick = [];
+  const draw = () => {
+    giftFrame("Le cadenas", l.tries >= 2 ? "Regarde la silhouette : c'est ton tout premier objectif." : "Remets les lettres dans le bon ordre.",
+      `<div class="lk-hub">${padlockSVG()}
+        ${lockSlots(pick.map((i) => shuffled[i]))}
+        <div class="lk-sil">${figureSVG(EXERCISES.lsit.pose)}</div>
+        <div class="lk-tiles">${shuffled.map((c, i) => `<button class="lk-tile" data-t="${i}" ${pick.includes(i) ? "disabled" : ""}>${c}</button>`).join("")}</div></div>`,
+      `<div class="row lk-row">
+        <button class="btn ghost light" id="lk-back">${icon("back")} Énigmes</button>
+        <button class="btn ghost light" id="lk-clear" ${pick.length ? "" : "disabled"}>Effacer</button>
+        ${l.tries >= 3 ? `<button class="btn ghost light" id="lk-skip">Ouvrir quand même</button>` : ""}
+      </div>`);
+    $("#lk-back").onclick = () => { l.sub = null; save(); sfx.rep(); drawLock(); };
+    $("#lk-clear").onclick = () => { pick = []; bell(76, 0, .3, .08); draw(); };
+    const sk = $("#lk-skip"); if (sk) sk.onclick = () => unlock();
+    GIFT.querySelectorAll("[data-t]").forEach((b) => (b.onclick = () => {
+      pick.push(+b.dataset.t);
+      bell(79 + pick.length * 2, 0, .3, .1);
+      if (pick.length < 4) return draw();
+      const w = pick.map((i) => shuffled[i]).join("");
+      if (w === LOCK_WORD) return unlock();
+      l.tries = (l.tries || 0) + 1; save();
+      sfx.fail(); buzz([60, 40, 60]);
+      draw();
+      $(".lk-slots", GIFT).classList.add("shake");
+      setTimeout(() => { pick = []; draw(); }, 900);
+    }));
+  };
+  const unlock = () => {
+    pick = [0, 1, 2, 3].map((n) => shuffled.indexOf(LOCK_WORD[n]));
+    draw();
+    $(".padlock", GIFT).classList.add("open");
+    sfx.setDone(); gsfx.jingle(1);
+    $(".g-title", GIFT).textContent = "Clic ! Le cadenas saute";
+    logEvent("cadeau", { step: "cadenas", tries: l.tries || 0 });
+    setTimeout(() => { if (gst().step === "lock") { l.sub = null; save(); giftStep("box"); } }, 1800);
+  };
+  draw();
 }
 
 /* ---------- 3. La boîte résiste : 5 pompes ---------- */
@@ -755,49 +1039,25 @@ function fitEquip() {
 async function checkEquip(k, file) {
   const eq = gst().equip;
   let full, thumb;
-  try {
-    const url = URL.createObjectURL(file);
-    const img = new Image();
-    img.src = url;
-    await img.decode();
-    const rs = (max, q) => {
-      const s = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
-      const c = document.createElement("canvas");
-      c.width = Math.round(img.naturalWidth * s); c.height = Math.round(img.naturalHeight * s);
-      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
-      return c.toDataURL("image/jpeg", q);
-    };
-    full = rs(1024, 0.82); thumb = rs(160, 0.7);
-    URL.revokeObjectURL(url);
-  } catch { toast("Impossible de lire cette photo"); return; }
+  try { ({ full, thumb } = await readPhoto(file)); } catch { toast("Impossible de lire cette photo"); return; }
   eq[k] = { ...(eq[k] || {}), busy: true, thumb, msg: "" };
   if (gst().step === "equip") drawEquip();
-  let data = null, netErr = false;
-  try {
-    const ctrl = new AbortController();
-    const to = setTimeout(() => ctrl.abort(), 60000);
-    const res = await fetch(CONFIG.analyseUrl, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${CONFIG.analyseKey}`, apikey: CONFIG.analyseKey },
-      body: JSON.stringify({ kind: "equipment", milestone: "equip_" + k, exercise: EQUIP[k].exercise, criteria: EQUIP[k].criteria, image: full.split(",")[1] }),
-      signal: ctrl.signal,
-    });
-    clearTimeout(to);
-    data = await res.json().catch(() => null);
-    if (!res.ok || !data || !data.verdict) netErr = true;
-  } catch { netErr = true; }
+  const galId = await galleryAdd({ label: EQUIP[k].name, dataUrl: full, verdict: "Matériel · vérification…", kind: "equip" });
+  const r = await analysePhoto({ kind: "equipment", milestone: "equip_" + k, exercise: EQUIP[k].exercise, criteria: EQUIP[k].criteria, image: full.split(",")[1] });
+  const data = r.data;
   const st = eq[k];
   st.busy = false;
-  if (netErr) {
+  if (!data) {
     Object.assign(st, { ok: true, note: "Vérification impossible, je te fais confiance", trust: true });
-    galleryAdd({ label: EQUIP[k].name, dataUrl: full, verdict: "Matériel", kind: "equip" });
+    galleryVerdict(galId, "Matériel (non vérifié)");
   } else if (data.verdict === "valide" || data.verdict === "presque") {
     Object.assign(st, { ok: true, note: data.summary || "Validé par Claude" });
-    galleryAdd({ label: EQUIP[k].name, dataUrl: full, verdict: "Matériel validé", kind: "equip" });
+    galleryVerdict(galId, "Matériel validé");
     sfx.success();
   } else {
     st.fails = (st.fails || 0) + 1;
     st.msg = data.summary || "Je ne le vois pas bien. Essaie une autre photo.";
+    galleryVerdict(galId, "Matériel refusé");
     sfx.fail();
   }
   save();

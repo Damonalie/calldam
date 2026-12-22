@@ -32,6 +32,7 @@
     countdown: () => gift("ribbons"),
     gift: () => gift("ribbons"),
     paper: () => gift("paper"),
+    lock: () => gift("lock"),
     pushups: () => { gift("box"); setTimeout(() => showResist(), 50); },
     open: () => gift("open"),
     equip: () => gift("equip"),

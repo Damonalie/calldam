@@ -5,7 +5,8 @@ import Anthropic from "npm:@anthropic-ai/sdk";
 import { jsonSchemaOutputFormat } from "npm:@anthropic-ai/sdk/helpers/json-schema";
 import { createClient } from "npm:@supabase/supabase-js@2";
 
-const DAILY_LIMIT = 25; // analyses max par jour, tous appareils confondus
+const DAILY_LIMIT = 25; // analyses max par 24 h pour Damien
+const TEST_LIMIT = 25; // plafond séparé pour les essais de Thibaut (mode essai et simulation)
 const MAX_IMAGE_B64 = 4_000_000; // ~3 Mo
 
 const CORS = {
@@ -50,7 +51,8 @@ Deno.serve(async (req) => {
   let body: { milestone?: string; exercise?: string; criteria?: string[]; image?: string };
   try { body = await req.json(); } catch { return json({ error: "Requête invalide" }, 400); }
 
-  const { milestone = "", exercise = "", criteria = [], image = "", kind = "posture" } = body as typeof body & { kind?: string };
+  const { milestone = "", exercise = "", criteria = [], image = "", kind = "posture", test = false } = body as typeof body & { kind?: string; test?: boolean };
+  const pool = test === true ? "essai" : "damien";
   if (!image || image.length > MAX_IMAGE_B64 || !/^[A-Za-z0-9+/=]+$/.test(image.slice(0, 200))) {
     return json({ error: "Image manquante ou trop lourde" }, 400);
   }
@@ -58,8 +60,8 @@ Deno.serve(async (req) => {
 
   // Plafond quotidien pour maîtriser le coût
   const since = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
-  const { count } = await db.from("posture_checks").select("id", { count: "exact", head: true }).gte("created_at", since);
-  if ((count ?? 0) >= DAILY_LIMIT) return json({ error: "Limite d'analyses atteinte pour aujourd'hui" }, 429);
+  const { count } = await db.from("posture_checks").select("id", { count: "exact", head: true }).gte("created_at", since).eq("pool", pool);
+  if ((count ?? 0) >= (pool === "essai" ? TEST_LIMIT : DAILY_LIMIT)) return json({ error: "Limite d'analyses atteinte pour aujourd'hui" }, 429);
 
   const equipmentPrompt = `Tu vérifies une photo prise par un sportif pour prouver qu'il possède son matériel d'entraînement.
 Matériel attendu : ${String(exercise).slice(0, 80)}
@@ -71,7 +73,21 @@ ${criteria.map((c, i) => `${i + 1}. ${String(c).slice(0, 160)}`).join("\n")}
 - criteria : reprends chaque critère (label = le critère), ok vrai/faux, comment = ce que tu vois.
 - tips : un conseil si la photo n'est pas validée, sinon une liste vide.`;
 
-  const prompt = kind === "equipment" ? equipmentPrompt : `Tu es un coach de callisthénie bienveillant mais exigeant. Tu reçois la photo d'un sportif (bon niveau général : crossfit, musculation) qui suit un programme sur parallettes.
+  // Énigmes du cadeau : photo du chien de la maison ou d'une personne, ton complice
+  const riddlePrompt = exercise === "dog"
+    ? `Petit jeu façon escape game pendant l'ouverture d'un cadeau de Noël : on a demandé au joueur, Damien, de photographier le chien de la maison, Mochi, un teckel.
+- verdict : "valide" si un chien est visible sur la photo (même partiellement, même flou, peu importe la race : sois bon public), "illisible" si la photo est noire ou totalement floue, "a_corriger" s'il n'y a aucun chien.
+- summary : une phrase drôle en français, en tutoyant. Si c'est validé, complimente le chien (tu peux l'appeler Mochi). Si ce n'est pas un chien, dis avec humour ce que tu vois à la place et relance la recherche.
+- criteria : un seul critère, label "Un chien est sur la photo", ok vrai/faux, comment = ce que tu vois, en quelques mots.
+- tips : vide si validé, sinon une piste amusante pour le trouver.`
+    : `Petit jeu façon escape game pendant l'ouverture d'un cadeau de Noël : on a demandé au joueur, Damien, de photographier « le plus beau gosse de la pièce » (c'est un clin d'œil à l'ami qui lui offre le cadeau, assis à côté de lui).
+- verdict : "valide" si au moins une personne est visible sur la photo, "illisible" si la photo est noire ou totalement floue, "a_corriger" s'il n'y a personne.
+- Ne cherche jamais à identifier la personne et ne décris pas son physique en détail. Ne te moque jamais du physique.
+- summary : une phrase complice et drôle en français, en tutoyant, qui valide le « beau gosse » avec bienveillance. Sans personne sur la photo, dis avec humour ce que tu vois à la place.
+- criteria : un seul critère, label "Une personne est sur la photo", ok vrai/faux, comment en quelques mots, sans décrire le physique.
+- tips : vide si validé, sinon une piste amusante.`;
+
+  const prompt = kind === "riddle" ? riddlePrompt : kind === "equipment" ? equipmentPrompt : `Tu es un coach de callisthénie bienveillant mais exigeant. Tu reçois la photo d'un sportif (bon niveau général : crossfit, musculation) qui suit un programme sur parallettes.
 
 Figure attendue : ${String(exercise).slice(0, 80)}
 Critères à vérifier :
@@ -102,7 +118,7 @@ Sois honnête : ne valide pas une posture approximative.`;
       return json({ error: "Analyse impossible pour cette photo" }, 502);
     }
     const out = res.parsed_output as { verdict: string };
-    await db.from("posture_checks").insert({ milestone: String(milestone).slice(0, 20), verdict: out.verdict });
+    await db.from("posture_checks").insert({ milestone: String(milestone).slice(0, 20), verdict: out.verdict, pool });
     return json(out);
   } catch (e) {
     console.error(e);

@@ -667,16 +667,67 @@ async function galleryClear() {
     await new Promise((res) => { const tx = db.transaction("photos", "readwrite"); tx.objectStore("photos").clear(); tx.oncomplete = res; tx.onerror = res; });
   } catch {}
 }
+// Toute photo prise dans l'appli entre dans la galerie dès la prise ; son verdict est mis à jour ensuite
+let galSeq = 0;
 async function galleryAdd({ label, dataUrl, verdict = "", kind = "" }) {
+  const id = String(Date.now() * 100 + (galSeq++ % 100));
   try {
     const blob = await (await fetch(dataUrl)).blob();
     const db = await gdb();
     await new Promise((res, rej) => {
       const tx = db.transaction("photos", "readwrite");
-      tx.objectStore("photos").put({ id: String(Date.now()), at: new Date().toISOString(), date: today(), label, verdict, kind, blob });
+      tx.objectStore("photos").put({ id, at: new Date().toISOString(), date: today(), label, verdict, kind, blob });
       tx.oncomplete = res; tx.onerror = () => rej(tx.error);
     });
   } catch {}
+  return id;
+}
+async function galleryVerdict(id, verdict) {
+  if (!id) return;
+  try {
+    const db = await gdb();
+    await new Promise((res) => {
+      const tx = db.transaction("photos", "readwrite");
+      const st = tx.objectStore("photos");
+      const r = st.get(id);
+      r.onsuccess = () => { if (r.result) st.put({ ...r.result, verdict }); };
+      tx.oncomplete = res; tx.onerror = res;
+    });
+  } catch {}
+}
+// Envoi d'une photo à Claude (fonction analyse-posture). Les essais ont leur propre quota.
+async function analysePhoto(body, ms = 60000) {
+  try {
+    const ctrl = new AbortController();
+    const to = setTimeout(() => ctrl.abort(), ms);
+    const res = await fetch(CONFIG.analyseUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${CONFIG.analyseKey}`, apikey: CONFIG.analyseKey },
+      body: JSON.stringify({ ...body, test: !!SANDBOX }),
+      signal: ctrl.signal,
+    });
+    clearTimeout(to);
+    const data = await res.json().catch(() => null);
+    if (!res.ok || !data || !data.verdict) return { error: (data && data.error) || "Erreur d'analyse" };
+    return { data };
+  } catch (e) { return { error: "Pas de réseau" }; }
+}
+// Lit une photo choisie ou prise, et la réduit (grande image + vignette)
+async function readPhoto(file, max = 1024, q = 0.82) {
+  const url = URL.createObjectURL(file);
+  const img = new Image();
+  img.src = url;
+  await img.decode();
+  const rs = (m, qq) => {
+    const s = Math.min(1, m / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement("canvas");
+    c.width = Math.round(img.naturalWidth * s); c.height = Math.round(img.naturalHeight * s);
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+    return c.toDataURL("image/jpeg", qq);
+  };
+  const out = { full: rs(max, q), thumb: rs(160, 0.7) };
+  URL.revokeObjectURL(url);
+  return out;
 }
 async function galleryAll() {
   try {
@@ -1585,6 +1636,7 @@ async function setPhoto(blob) {
   };
   P.full = resize(1280, 0.85);
   P.thumb = resize(200, 0.7);
+  P.galId = await galleryAdd({ label: MILESTONES[P.milestone].title, dataUrl: P.full, verdict: "Pas encore analysée", kind: "posture" });
 }
 
 function renderPreview() {
@@ -1601,31 +1653,17 @@ async function analyse() {
   openOverlay(`${photoHead()}<img class="photo-preview" src="${P.full}" alt="" style="opacity:.6" />`,
     `<div class="spinner"></div><p class="center muted">Claude regarde ta posture…</p>`);
   bindPhotoHead();
-  try {
-    const ctrl = new AbortController();
-    const to = setTimeout(() => ctrl.abort(), 90000);
-    const res = await fetch(CONFIG.analyseUrl, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${CONFIG.analyseKey}`, apikey: CONFIG.analyseKey },
-      body: JSON.stringify({ milestone: P.milestone, exercise: EXERCISES[m.ex].name, criteria: m.criteria, image: P.full.split(",")[1] }),
-      signal: ctrl.signal,
-    });
-    clearTimeout(to);
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok || !data.verdict) throw new Error(data.error || "Erreur d'analyse");
-    if (!P) return;
-    renderResult(data);
-  } catch (e) {
-    if (!P) return;
-    renderSelfCheck(String(e.message || e));
-  }
+  const r = await analysePhoto({ milestone: P.milestone, exercise: EXERCISES[m.ex].name, criteria: m.criteria, image: P.full.split(",")[1] }, 90000);
+  if (!P) return;
+  if (r.data) renderResult(r.data);
+  else { galleryVerdict(P.galId, "Analyse impossible"); renderSelfCheck(r.error); }
 }
 
 function storePhoto(entry) {
   state.photos[P.milestone] = Object.assign({ date: today(), thumb: P.thumb }, entry);
   save();
   logEvent("photo", { milestone: P.milestone, passed: !!entry.passed, source: entry.source, verdict: entry.verdict });
-  if (P.full) galleryAdd({ label: MILESTONES[P.milestone].title, dataUrl: P.full, verdict: entry.passed ? "Validée" : entry.verdict === "presque" ? "Presque" : "À retravailler", kind: "posture" });
+  if (P.full) galleryVerdict(P.galId, entry.passed ? (entry.source === "self" ? "Validée par toi" : "Validée") : entry.verdict === "presque" ? "Presque" : "À retravailler");
   checkBadges();
 }
 
@@ -1634,7 +1672,8 @@ function renderResult(data) {
   const [label, cls] = labels[data.verdict] || labels.a_corriger;
   const passed = data.verdict === "valide";
   if (passed) sfx.success(); else sfx.fail();
-  if (data.verdict !== "illisible") storePhoto({ verdict: data.verdict, summary: data.summary, criteria: data.criteria, tips: data.tips, source: "claude", passed });
+  if (data.verdict === "illisible") galleryVerdict(P.galId, "Photo illisible");
+  else storePhoto({ verdict: data.verdict, summary: data.summary, criteria: data.criteria, tips: data.tips, source: "claude", passed });
   const stageIdx = STAGES.findIndex((x) => x.photo === P.milestone);
   const canConso = data.verdict === "a_corriger" && stageIdx >= 0 && state.stagePassed[STAGES[stageIdx].id] && state.pos.stage <= stageIdx + 1;
   const crit = (data.criteria || [])
