@@ -33,6 +33,8 @@
     gift: () => gift("ribbons"),
     paper: () => gift("paper"),
     lock: () => gift("lock"),
+    attente: () => { gift("ribbons"); setTimeout(() => drawWait(false), 50); },
+    magique: () => { gift("ribbons"); setTimeout(() => drawMagic(), 50); },
     pushups: () => { gift("box"); setTimeout(() => showResist(), 50); },
     open: () => gift("open"),
     equip: () => gift("equip"),

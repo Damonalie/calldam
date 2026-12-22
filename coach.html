@@ -82,6 +82,15 @@
     </nav>
 
     <section class="pane" id="p-suivi">
+      <div class="card gift-ctl" id="giftctl">
+        <h2 style="margin:0 0 6px">Ouverture du cadeau</h2>
+        <p class="small" id="gc-state">…</p>
+        <div class="row"><button id="gc-release">Libérer le cadeau</button><span class="err" id="gc-err"></span></div>
+        <p class="small muted" style="margin-top:14px">Mot magique (celui écrit au dos de la carte) : <b id="gc-word">…</b></p>
+        <div class="row"><input id="gc-input" class="secret" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Nouveau mot magique" style="flex:1;min-width:0"><button id="gc-save">Enregistrer</button></div>
+        <div class="row"><button class="ghost" id="gc-clear">Retirer le mot magique</button></div>
+        <p class="small muted">Après minuit, Damien voit « ton cadeau attend que Thibaut le libère » jusqu'à ce que tu touches « Libérer ». Ensuite il tape le mot magique. Majuscules et accents ne comptent pas. Le mot n'est jamais affiché ici.</p>
+      </div>
       <div class="stats" id="stats"></div>
       <p class="small muted" id="last"></p>
       <details class="card"><summary>Plus de détails</summary><div class="stats" id="stats2" style="margin-top:10px"></div></details>

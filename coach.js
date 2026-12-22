@@ -49,10 +49,46 @@ function renderEvents() {
     : `<p class="muted small">Rien pour l'instant.</p>`;
   $("#more").hidden = EVENTS.length <= shown;
 }
+// Ouverture du cadeau : libérer, reverrouiller, mot magique
+function drawGiftCtl(g) {
+  $("#gc-state").innerHTML = g.released
+    ? `<b style="color:#7ee2a8">Libéré</b>${g.released_at ? ` le ${esc(fmt(g.released_at))}` : ""} : Damien peut ouvrir son cadeau.`
+    : `<b style="color:#ffd54a">Verrouillé</b> : après minuit, Damien attend que tu le libères.`;
+  $("#gc-release").textContent = g.released ? "Reverrouiller" : "Libérer le cadeau";
+  $("#gc-release").className = g.released ? "ghost" : "";
+  $("#gc-release").dataset.r = g.released ? "1" : "";
+  $("#gc-word").textContent = g.magic ? "défini" : "aucun (le cadeau s'ouvrira sans mot)";
+  $("#gc-clear").hidden = !g.magic;
+}
+async function giftSet(patch, btn) {
+  $("#gc-err").textContent = "";
+  btn.disabled = true;
+  try { drawGiftCtl(await call({ action: "admin_gift_set", ...patch })); return true; }
+  catch (e) { $("#gc-err").textContent = e.message; return false; }
+  finally { btn.disabled = false; }
+}
+function bindGiftCtl() {
+  const rel = $("#gc-release");
+  let armed = 0;
+  rel.onclick = () => {
+    if (rel.dataset.r) { if (Date.now() - armed > 4000) { armed = Date.now(); rel.textContent = "Touche encore pour reverrouiller"; return; } }
+    armed = 0;
+    giftSet({ released: !rel.dataset.r }, rel);
+  };
+  $("#gc-save").onclick = async () => {
+    const w = $("#gc-input").value.trim();
+    if (!w) { $("#gc-input").focus(); return; }
+    if (await giftSet({ word: w }, $("#gc-save"))) $("#gc-input").value = "";
+  };
+  $("#gc-clear").onclick = () => giftSet({ word: "" }, $("#gc-clear"));
+}
+bindGiftCtl();
+
 async function load() {
   const data = await call({ action: "admin_get" });
   $("#login").hidden = true;
   $("#app").hidden = false;
+  call({ action: "admin_gift" }).then(drawGiftCtl).catch(() => { $("#gc-state").textContent = "État indisponible."; });
   const events = (EVENTS = data.events || []);
   const snap = (events.find((e) => e.payload && e.payload.snap) || {}).payload?.snap;
   const week = new Date(Date.now() - 7 * 864e5).toISOString();
@@ -101,7 +137,7 @@ $("#more").onclick = () => { shown += 30; renderEvents(); };
 
 const TRIES = [
   ["sim", "Simulation jour après jour", "avance le temps, séances et tests auto"],
-  ["son", "Monte le son", "écran d'entrée"], ["countdown", "Compte à rebours", "avant le 25 à minuit"], ["gift", "Cadeau complet", "rubans, papier, cadenas, pompes, ouverture"], ["paper", "Papier à déchirer", ""], ["lock", "Le cadenas", "4 énigmes : Mochi, le BG, l'envers, le papier"], ["pushups", "5 pompes", "le nez sur l'écran"],
+  ["son", "Monte le son", "écran d'entrée"], ["countdown", "Compte à rebours", "avant le 25 à minuit"], ["gift", "Cadeau complet", "rubans, papier, cadenas, pompes, ouverture"], ["attente", "Attente après minuit", "tant que tu n'as pas libéré le cadeau"], ["magique", "Mot magique", "tout mot est accepté en essai"], ["paper", "Papier à déchirer", ""], ["lock", "Le cadenas", "4 énigmes : Mochi, le BG, l'envers, le papier"], ["pushups", "5 pompes", "le nez sur l'écran"],
   ["open", "Ouverture de la boîte", ""], ["equip", "Photo du matériel", "vérifiée par Claude"], ["noel", "Joyeux Noël", "les 9 messages"],
   ["session", "Séance guidée", "chrono, voix, sons"], ["reps", "Répétitions comptées", "caméra ou nez"], ["express", "Séance express", "2 minutes"], ["test", "Test de palier", "chrono, certifié si caméra"],
   ["tilt", "Capteur jambes", "L-sit, téléphone sur les cuisses"], ["cam", "Caméra posture", "corrections à la voix"], ["photo", "Analyse photo", "Claude juge la posture"],
@@ -109,7 +145,7 @@ const TRIES = [
   ["sons", "Tous les sons", "le code sonore de l'appli"], ["vacation", "Mode vacances", ""], ["voice", "Sons et voix", "réglages"],
 ];
 const GROUPS = [
-  ["Le cadeau", ["son", "countdown", "gift", "paper", "lock", "pushups", "open", "equip", "noel"]],
+  ["Le cadeau", ["son", "countdown", "attente", "magique", "gift", "paper", "lock", "pushups", "open", "equip", "noel"]],
   ["Les séances", ["session", "reps", "express", "test"]],
   ["Caméra et capteurs", ["cam", "tilt", "photo"]],
   ["Le reste de l'appli", ["sons", "badges", "letter", "gallery", "vacation", "voice"]],

@@ -715,3 +715,13 @@ body.sandbox { --safe-t: calc(env(safe-area-inset-top, 0px) + 32px); }
 .secret { -webkit-text-security: disc; text-security: disc; }
 @media (max-height: 600px) { .g-wrap:has(.cd-hint:nth-child(2)) .cd-box { max-height: 24dvh; } .g-wrap:has(.cd-hint:nth-child(3)) .cd-box { max-height: 17dvh; } }
 html.gate body { visibility: hidden; }
+
+/* Mot magique, avant le déballage */
+.magic { display: flex; flex-direction: column; align-items: center; gap: 2.2dvh; width: min(84vw, 340px); }
+.magic-ico { width: 13dvh; height: 13dvh; max-width: 90px; max-height: 90px; color: var(--yellow, #ffd54a); filter: drop-shadow(0 0 14px rgba(255, 213, 74, .55)); animation: magicPulse 2.4s ease-in-out infinite; }
+.magic-ico svg { width: 100%; height: 100%; }
+.magic input { width: 100%; font: inherit; font-size: 1.2rem; text-align: center; color: #fff; background: rgba(255, 255, 255, .08); border: 2px solid rgba(255, 213, 74, .55); border-radius: 14px; padding: 1.6dvh 12px; outline: none; }
+.magic input:focus { border-color: #ffd54a; box-shadow: 0 0 0 4px rgba(255, 213, 74, .18); }
+.magic input.shake { animation: shake .45s; }
+.magic-msg { min-height: 2.6em; margin: 0; text-align: center; color: #ffd54a; font-size: .95rem; }
+@keyframes magicPulse { 50% { transform: scale(1.08) rotate(8deg); } }

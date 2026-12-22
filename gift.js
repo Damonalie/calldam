@@ -34,15 +34,9 @@ function giftShow() {
   const q = new URLSearchParams(location.search);
   if (q.has("skipgift")) { giftFinish(true); return; }
   if (countdownActive(q)) { drawCountdown(); return; }
-  // Le téléphone dit « c'est le 25 » mais le cadeau n'est pas commencé : on demande l'heure au serveur.
-  // Sans réponse en 4 s (pas de réseau), on fait confiance au téléphone pour ne jamais bloquer Damien.
-  if (!SANDBOX && !srvChecked && CONFIG.unlockAt && !state.startedAt && (gst().step || "ribbons") === "ribbons" && !q.has("gift")) {
-    document.body.classList.add("gifting");
-    GIFT.hidden = false;
-    GIFT.innerHTML = `<div class="g-wrap"><div class="g-stage"><div class="spinner"></div></div></div>`;
-    syncServerTime().finally(() => { srvChecked = true; giftShow(); });
-    return;
-  }
+  // Après minuit, le cadeau reste fermé tant que Thibaut ne l'a pas libéré depuis sa page coach,
+  // puis Damien tape le mot magique écrit au dos de sa carte. (Secours pour Thibaut : ./?gift=ribbons avec le code coach.)
+  if (!SANDBOX && !state.startedAt && !gst().magicOk && !q.has("gift")) { drawGate(); return; }
   if (GIFT_STEPS.includes(q.get("gift"))) gst().step = q.get("gift");
   if (!GIFT_STEPS.includes(gst().step)) gst().step = "ribbons";
   // Une analyse en cours ne survit pas à une fermeture de l'appli : on libère les boutons
@@ -240,6 +234,79 @@ function makeSnow() {
   giftSnowLayer = layer;
 }
 
+
+/* ---------- Avant le déballage : cadeau libéré par Thibaut, puis mot magique ---------- */
+let gateTimer = 0;
+function gateFrame(html) {
+  giftClean();
+  document.body.classList.add("gifting");
+  GIFT.hidden = false;
+  if (!GIFT.dataset.snow) makeSnow();
+  lockSetup();
+  noelSetup();
+  GIFT.innerHTML = html;
+}
+async function drawGate() {
+  if (!GIFT.querySelector(".gate-wait")) gateFrame(`<div class="g-wrap gate-wait"><div class="g-stage"><div class="spinner"></div></div></div>`);
+  let g = null;
+  try {
+    const t0 = Date.now();
+    g = await coachCall({ action: "gift" }, 6000);
+    if (g && typeof g.now === "number") { SRV_OFF = g.now - Math.round((t0 + Date.now()) / 2); srvChecked = true; }
+  } catch {}
+  clearTimeout(gateTimer);
+  if (g && typeof g.now === "number" && countdownActive(new URLSearchParams(location.search))) { drawCountdown(); return; }
+  if (!g || typeof g.released !== "boolean") return drawWait(true);
+  if (!g.released) return drawWait(false);
+  if (!g.magic) { gst().magicOk = true; save(); giftShow(); return; }
+  drawMagic();
+}
+function drawWait(offline) {
+  giftFrame(`Pour ${esc(CONFIG.name)}`, offline ? "Pas de connexion : vérifie ton Wi-Fi ou tes données mobiles." : "C'est Noël ! Ton cadeau attend que Thibaut le libère…",
+    `<div class="cd-wrap"><div class="box-holder cd-box">${boxSVG()}</div></div>`,
+    `<p class="cd-next">${offline ? "Nouvel essai dans quelques secondes." : "La page s'ouvrira toute seule, garde-la ouverte."}</p>`);
+  GIFT.firstElementChild.classList.add("gate-wait");
+  const box = $(".cd-box", GIFT);
+  box.onclick = () => { sfx.unlock(); box.classList.remove("shake"); void box.offsetWidth; box.classList.add("shake"); gsfx.thud(); gsfx.jingle(1.4); buzz(30); };
+  clearTimeout(gateTimer);
+  gateTimer = setTimeout(drawGate, offline ? 8000 : 10000);
+  giftCleanup.push(() => clearTimeout(gateTimer));
+}
+function drawMagic() {
+  clearTimeout(gateTimer);
+  giftFrame("Le mot magique", "Il est écrit au dos de ta carte.",
+    `<div class="magic"><div class="magic-ico">${icon("spark")}</div>
+      <input id="mg-word" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Tape le mot magique">
+      <p class="magic-msg" id="mg-msg">${SANDBOX ? "Mode essai : tout mot est accepté." : ""}</p></div>`,
+    `<button class="btn" id="mg-go">Ouvrir</button>`);
+  const inp = $("#mg-word", GIFT), msg = $("#mg-msg", GIFT), go = $("#mg-go", GIFT);
+  const submit = async () => {
+    const w = inp.value.trim();
+    if (!w) { inp.focus(); return; }
+    sfx.unlock();
+    go.disabled = true;
+    let ok = SANDBOX;
+    if (!SANDBOX) {
+      try { const r = await coachCall({ action: "magic", word: w }, 8000); ok = !!(r && r.ok); if (!ok && r && r.error) msg.textContent = r.error === "Pas encore" ? "Patience, ce n'est pas encore l'heure." : r.error; }
+      catch { msg.textContent = "Pas de connexion : réessaie dans un instant."; go.disabled = false; return; }
+    }
+    if (ok) {
+      sfx.setDone(); gsfx.jingle(1);
+      gst().magicOk = true; save();
+      logEvent("cadeau", { step: "mot_magique" });
+      setTimeout(() => giftShow(), 600);
+      return;
+    }
+    if (!msg.textContent || msg.dataset.e) msg.textContent = "Ce n'est pas ça… Regarde bien le dos de ta carte.";
+    msg.dataset.e = "1";
+    sfx.fail(); buzz([60, 40, 60]);
+    inp.classList.remove("shake"); void inp.offsetWidth; inp.classList.add("shake");
+    go.disabled = false;
+  };
+  go.onclick = submit;
+  inp.onkeydown = (e) => { if (e.key === "Enter") submit(); };
+  setTimeout(() => inp.focus(), 300);
+}
 
 /* ---------- Compte à rebours jusqu'au 25 décembre ---------- */
 let cdTimer = 0;

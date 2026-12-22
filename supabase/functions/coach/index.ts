@@ -125,8 +125,18 @@ async function haToken(a: string) {
 const LOCK_MS = 15 * 60 * 1000;
 async function codeLocked() {
   const since = new Date(Date.now() - LOCK_MS).toISOString();
-  const { count } = await db.from("coach_attempts").select("id", { count: "exact", head: true }).eq("ok", false).gte("created_at", since);
+  const { count } = await db.from("coach_attempts").select("id", { count: "exact", head: true }).eq("ok", false).eq("kind", "coach").gte("created_at", since);
   return (count ?? 0) >= 5;
+}
+
+// Ouverture du cadeau : libérée par Thibaut depuis sa page coach, puis mot magique (seule son empreinte est gardée)
+const normWord = (w: string) => w.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+async function sha(w: string) {
+  return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode("calli-dami:" + w)))).map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+async function giftSettings() {
+  const { data } = await db.from("gift_settings").select("released, released_at, magic_hash").eq("id", 1).single();
+  return data ?? { released: false, released_at: null, magic_hash: null };
 }
 async function checkCode(a: string): Promise<"ok" | "bad" | "locked"> {
   if (await codeLocked()) return "locked";
@@ -155,6 +165,21 @@ Deno.serve(async (req) => {
     return json({ stages: (data ?? []).map((r) => r.stage_id) });
   }
   if (action === "time") return json({ now: Date.now() });
+  if (action === "gift") {
+    const g = await giftSettings();
+    return json({ now: Date.now(), released: !!g.released, magic: !!g.magic_hash });
+  }
+  if (action === "magic") {
+    const since = new Date(Date.now() - LOCK_MS).toISOString();
+    const { count } = await db.from("coach_attempts").select("id", { count: "exact", head: true }).eq("ok", false).eq("kind", "magic").gte("created_at", since);
+    if ((count ?? 0) >= 10) return json({ ok: false, error: "Trop d'essais : attends un peu" }, 429);
+    const g = await giftSettings();
+    if (!g.released) return json({ ok: false, error: "Pas encore" }, 403);
+    if (!g.magic_hash) return json({ ok: true });
+    const ok = (await sha(normWord(String(body.word ?? "").slice(0, 60)))) === g.magic_hash;
+    if (!ok) await db.from("coach_attempts").insert({ ok: false, kind: "magic" });
+    return json({ ok });
+  }
   if (action === "unlock") {
     let stages = (Array.isArray(body.stages) ? body.stages : []).map(String).filter((s) => STAGE_RE.test(s)).slice(0, 20);
     // Un message n'est livré que pour un palier dont le test réussi a été enregistré (ou en mode essai, avec le code coach)
@@ -198,6 +223,19 @@ Deno.serve(async (req) => {
   if (c === "bad") return json({ error: "Code incorrect" }, 401);
   if (action === "check") return json({ ok: true });
   if (action === "status") return json(await status());
+  if (action === "admin_gift") {
+    const g = await giftSettings();
+    return json({ released: !!g.released, released_at: g.released_at, magic: !!g.magic_hash });
+  }
+  if (action === "admin_gift_set") {
+    const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
+    if (typeof body.released === "boolean") { patch.released = body.released; patch.released_at = body.released ? new Date().toISOString() : null; }
+    if (typeof body.word === "string") { const w = normWord(body.word.slice(0, 60)); patch.magic_hash = w ? await sha(w) : null; }
+    const { error } = await db.from("gift_settings").update(patch).eq("id", 1);
+    if (error) return json({ error: "Enregistrement impossible" }, 500);
+    const g = await giftSettings();
+    return json({ released: !!g.released, released_at: g.released_at, magic: !!g.magic_hash });
+  }
   if (action === "admin_get") {
     const [m, e, w] = await Promise.all([
       db.from("coach_messages").select("stage_id, body, updated_at"),
