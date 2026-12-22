@@ -1,5 +1,5 @@
 // Lien entre Damien et Thibaut : messages cachés par palier et suivi des progrès.
-// Secrets requis : COACH_CODE (page coach et Home Assistant), ANTHROPIC_API_KEY (mot du coach hebdomadaire).
+// Secrets requis : COACH_CODE (page coach), ANTHROPIC_API_KEY (mot du coach hebdomadaire). Home Assistant : jeton en lecture seule (table ha_tokens).
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import Anthropic from "npm:@anthropic-ai/sdk";
 import { createClient } from "npm:@supabase/supabase-js@2";
@@ -18,6 +18,8 @@ const STAGE_RE = /^[a-zA-Z0-9_]{1,20}$/;
 const anthropic = new Anthropic({ apiKey: Deno.env.get("ANTHROPIC_API_KEY") });
 const WEEK = 7 * 24 * 3600 * 1000;
 const SESSION_KINDS = ["seance", "test", "express", "repos"];
+// Ouverture du cadeau : avant cette date, tout ce qui est dans le journal vient des essais de Thibaut
+const UNLOCK = "2026-12-24T23:00:00.000Z";
 const parisDay = (d: Date) => d.toLocaleDateString("fr-CA", { timeZone: "Europe/Paris" });
 
 type Ev = { id?: number; created_at: string; kind: string; payload: Record<string, any> };
@@ -27,13 +29,13 @@ async function ensureWeekly() {
   const { data: last } = await db.from("coach_weekly").select("id, created_at, body").order("created_at", { ascending: false }).limit(1);
   const prev = last?.[0];
   if (prev && Date.now() - new Date(prev.created_at).getTime() < WEEK) return prev;
-  const since = new Date(Date.now() - WEEK).toISOString();
+  const since = new Date(Math.max(Date.now() - WEEK, Date.parse(UNLOCK))).toISOString();
   const { data: evs } = await db.from("progress_events").select("created_at, kind, payload").gte("created_at", since).order("created_at");
   const events = (evs ?? []) as Ev[];
   if (!events.some((e) => SESSION_KINDS.includes(e.kind))) return prev ?? null;
   // Pas de premier message avant une semaine d'utilisation
   if (!prev) {
-    const { data: first } = await db.from("progress_events").select("created_at").order("created_at").limit(1);
+    const { data: first } = await db.from("progress_events").select("created_at").gte("created_at", UNLOCK).order("created_at").limit(1);
     if (!first?.[0] || Date.now() - new Date(first[0].created_at).getTime() < WEEK - 12 * 3600 * 1000) return null;
   }
   const lines = events.filter((e) => e.kind !== "cadeau" && e.kind !== "message_lu").slice(-80)
@@ -74,8 +76,11 @@ function describe(e: Ev) {
 
 // État résumé pour Home Assistant
 async function status() {
-  const { data } = await db.from("progress_events").select("id, created_at, kind, payload").order("created_at", { ascending: false }).limit(300);
+  const { data } = await db.from("progress_events").select("id, created_at, kind, payload").gte("created_at", UNLOCK).order("created_at", { ascending: false }).limit(300);
   const evs = (data ?? []) as Ev[];
+  // Cadeau ouvert : la boîte s'est ouverte (ou une séance a déjà eu lieu) après le 25 décembre 0 h
+  const OPENED_STEPS = ["open", "equip", "intro", "fini"];
+  const giftOpened = evs.some((e) => SESSION_KINDS.includes(e.kind) || (e.kind === "cadeau" && OPENED_STEPS.includes(String(e.payload?.step ?? ""))));
   const snap = evs.find((e) => e.payload?.snap)?.payload.snap ?? {};
   const lastSession = evs.find((e) => SESSION_KINDS.includes(e.kind));
   const now = new Date();
@@ -84,6 +89,8 @@ async function status() {
   const weekly = await ensureWeekly();
   const since = new Date(Date.now() - WEEK).toISOString();
   return {
+    unlocked: Date.now() >= Date.parse(UNLOCK),
+    gift_opened: giftOpened,
     stage_num: (snap.stage ?? 0) + 1,
     stage_title: snap.stage_title ?? "",
     week: (snap.week ?? 0) + 1,
@@ -104,6 +111,14 @@ async function status() {
     weekly_id: weekly?.id ?? 0,
     weekly_text: weekly?.body ?? "",
   };
+}
+
+// Code Home Assistant : lecture du suivi seulement (empreinte SHA-256 dans la table ha_tokens)
+async function haToken(a: string) {
+  if (typeof a !== "string" || a.length < 20 || a.length > 200) return false;
+  const h = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(a)))).map((b) => b.toString(16).padStart(2, "0")).join("");
+  const { data } = await db.from("ha_tokens").select("id").eq("token_hash", h).limit(1);
+  return !!data?.length;
 }
 
 function sameCode(a: string) {
@@ -147,9 +162,11 @@ Deno.serve(async (req) => {
     return json(w ? { id: w.id, body: w.body, created_at: w.created_at } : {});
   }
 
-  // --- Côté Thibaut (page coach, Home Assistant) ---
+  // --- Home Assistant : son code ne sert qu'à lire le suivi ---
+  if (action === "status" && (sameCode(String(body.code ?? "")) || (await haToken(String(body.code ?? ""))))) return json(await status());
+
+  // --- Côté Thibaut (page coach) ---
   if (!sameCode(String(body.code ?? ""))) return json({ error: "Code incorrect" }, 401);
-  if (action === "status") return json(await status());
   if (action === "admin_get") {
     const [m, e, w] = await Promise.all([
       db.from("coach_messages").select("stage_id, body, updated_at"),
