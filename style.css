@@ -552,7 +552,11 @@ a.btn { text-decoration: none; }
 .cd-clock div { min-width: 4.4rem; text-align: center; background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 1dvh 6px; }
 .cd-clock b { display: block; font-size: 2.3rem; color: var(--sun); font-variant-numeric: tabular-nums; line-height: 1.1; }
 .cd-clock span { font-size: .8rem; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; }
-.cd-hints { display: flex; flex-direction: column; gap: 1dvh; }
+.cd-hints { display: flex; flex-direction: column; gap: 2dvh; margin-top: 2.5dvh; }
+/* Avec plusieurs indices, la boîte rapetisse pour garder de l'air sans défilement */
+.g-wrap:has(.cd-hint:nth-child(2)) .cd-box { max-height: 30dvh; }
+.g-wrap:has(.cd-hint:nth-child(3)) .cd-box { max-height: 24dvh; }
+.g-wrap:has(.cd-hint:nth-child(3)) .cd-wrap { gap: 2dvh; }
 .cd-hint { margin: 0; padding: 1dvh 14px; line-height: 1.35; border-radius: 14px; background: var(--card); border: 1px solid var(--sun); font-family: Georgia, serif; font-style: italic; font-size: 1.05rem; }
 .cd-hint span { display: block; font-family: -apple-system, Roboto, sans-serif; font-style: normal; font-size: .72rem; letter-spacing: .1em; text-transform: uppercase; color: var(--sun); margin-bottom: 2px; }
 .cd-next { margin: 0; text-align: center; color: var(--muted); font-size: .92rem; }
@@ -708,3 +712,5 @@ body.sandbox { --safe-t: calc(env(safe-area-inset-top, 0px) + 32px); }
 .lk-tile { width: 56px; height: 56px; border-radius: 14px; border: 0; background: var(--accent); color: #16112a; font: 700 1.8rem Georgia, serif; box-shadow: 0 4px 0 #5b3fc4; }
 .lk-tile:disabled { opacity: .25; box-shadow: none; transform: translateY(4px); }
 @media (max-height: 600px) { .lk-text { font-size: 1.1rem; } .lk-slots span { width: 40px; height: 46px; font-size: 1.5rem; } .lk-card { padding: .6dvh 6px; } .lk-n { width: 28px; height: 28px; } .padlock { max-height: 10dvh; } .lk-tile { width: 50px; height: 50px; } }
+.secret { -webkit-text-security: disc; text-security: disc; }
+@media (max-height: 600px) { .g-wrap:has(.cd-hint:nth-child(2)) .cd-box { max-height: 24dvh; } .g-wrap:has(.cd-hint:nth-child(3)) .cd-box { max-height: 17dvh; } }

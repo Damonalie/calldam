@@ -4,7 +4,9 @@ const URL_COACH = CONFIG.analyseUrl.replace("analyse-posture", "coach");
 const KEY = "calldam.coach";
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-let code = localStorage.getItem(KEY) || "";
+// Code gardé seulement le temps de l'onglet (allers-retours Coach, Tests, Simulation), jamais d'une visite à l'autre
+try { localStorage.removeItem(KEY); } catch {}
+let code = sessionStorage.getItem(KEY) || "";
 
 async function call(body) {
   const res = await fetch(URL_COACH, {
@@ -131,7 +133,7 @@ showTab();
 $("#go").onclick = async () => {
   code = $("#code").value.trim();
   $("#login-err").textContent = "";
-  try { await load(); localStorage.setItem(KEY, code); }
+  try { await load(); sessionStorage.setItem(KEY, code); }
   catch (e) { $("#login-err").textContent = e.message; }
 };
 $("#code").addEventListener("keydown", (e) => { if (e.key === "Enter") $("#go").click(); });
@@ -140,5 +142,5 @@ $("#clear").onclick = async () => {
   await call({ action: "admin_clear_events" });
   load();
 };
-$("#logout").onclick = () => { localStorage.removeItem(KEY); location.reload(); };
+$("#logout").onclick = () => { sessionStorage.removeItem(KEY); location.reload(); };
 if (code) load().catch(() => { $("#login").hidden = false; });

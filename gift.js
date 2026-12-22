@@ -126,12 +126,12 @@ function lockSetup() {
   b.className = "gift-lock"; b.setAttribute("aria-label", "Espace coach"); b.innerHTML = icon("lock");
   const box = document.createElement("div");
   box.className = "gift-lock-box"; box.hidden = true;
-  box.innerHTML = `<input type="password" placeholder="Code coach" autocomplete="off"><button class="btn">Entrer</button>`;
+  box.innerHTML = `<input type="text" class="secret" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore placeholder="Code coach"><button class="btn">Entrer</button>`;
   document.body.append(b, box);
   const inp = box.querySelector("input"), go = box.querySelector("button");
   b.onclick = (e) => {
     e.stopPropagation();
-    if (localStorage.getItem("calldam.coach")) { location.href = "coach.html"; return; }
+    if (sessionStorage.getItem("calldam.coach")) { location.href = "coach.html"; return; }
     box.hidden = !box.hidden; if (!box.hidden) inp.focus();
   };
   box.addEventListener("pointerdown", (e) => e.stopPropagation());
@@ -141,7 +141,7 @@ function lockSetup() {
     try {
       const r = await coachCall({ action: "admin_get", code });
       if (r.error) throw new Error(r.error);
-      localStorage.setItem("calldam.coach", code);
+      sessionStorage.setItem("calldam.coach", code);
       location.href = "coach.html";
     } catch { toast("Code incorrect"); go.disabled = false; }
   };

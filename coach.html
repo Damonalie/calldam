@@ -20,6 +20,7 @@
     .stat b { display: block; font-size: 1.4rem; color: var(--accent); }
     .stat span { font-size: .8rem; color: var(--muted); }
     input, textarea { width: 100%; font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 10px; }
+    .secret { -webkit-text-security: disc; text-security: disc; }
     textarea { min-height: 90px; resize: vertical; }
     button { font: inherit; border: 0; border-radius: 10px; padding: 10px 16px; background: var(--accent); color: #fff; font-weight: 600; cursor: pointer; }
     button.ghost { background: none; color: var(--muted); border: 1px solid var(--line); }
@@ -71,7 +72,7 @@
   <section class="card" id="login">
     <h2>Code d'accès</h2>
     <p class="small muted">Le code que tu as mis dans le secret COACH_CODE de Supabase.</p>
-    <input type="password" id="code" autocomplete="current-password" />
+    <input type="text" class="secret" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore id="code" name="cd-0" />
     <div class="row"><button id="go">Entrer</button><span class="err" id="login-err"></span></div>
   </section>
 

@@ -41,6 +41,8 @@ function defaultState() {
   };
 }
 
+// Le code coach n'est jamais retenu d'une visite à l'autre : seulement le temps de l'onglet
+try { localStorage.removeItem("calldam.coach"); } catch {}
 let state = load();
 // Ancien message de Noël personnalisable : remplacé par les 9 messages du cadeau
 if (state.msgs && state.msgs.start) delete state.msgs.start;
@@ -1745,7 +1747,7 @@ function openSettings() {
     </div>`,
     `<button class="btn ghost" id="s-reset" style="color:var(--warn)">Tout effacer et recommencer</button>
     <div class="set-foot"><span class="tiny muted">calli-dami · du L-sit à la full planche</span><button class="coach-btn" id="s-coach" aria-label="Espace coach">${icon("lock")}</button></div>
-    <div id="s-coach-box" class="coach-box" hidden><input type="password" id="s-code" placeholder="Code coach" autocomplete="off"><button class="btn" id="s-code-go">Entrer</button></div>`);
+    <div id="s-coach-box" class="coach-box" hidden><input type="text" class="secret" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore id="s-code" placeholder="Code coach"><button class="btn" id="s-code-go">Entrer</button></div>`);
   $("#x").onclick = closeOverlay;
   $("#s-coach").onclick = () => { const bx = $("#s-coach-box"); bx.hidden = !bx.hidden; if (!bx.hidden) $("#s-code").focus(); };
   const coachGo = async () => {
@@ -1755,7 +1757,7 @@ function openSettings() {
     try {
       const r = await coachCall({ action: "admin_get", code });
       if (r.error) throw new Error(r.error);
-      localStorage.setItem("calldam.coach", code);
+      sessionStorage.setItem("calldam.coach", code);
       location.href = "coach.html";
     } catch { toast("Code incorrect"); $("#s-code-go").disabled = false; }
   };
