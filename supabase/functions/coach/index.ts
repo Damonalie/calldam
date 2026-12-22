@@ -121,6 +121,20 @@ async function haToken(a: string) {
   return !!data?.length;
 }
 
+// Code coach : 5 essais faux en 15 minutes bloquent la vérification pendant 15 minutes
+const LOCK_MS = 15 * 60 * 1000;
+async function codeLocked() {
+  const since = new Date(Date.now() - LOCK_MS).toISOString();
+  const { count } = await db.from("coach_attempts").select("id", { count: "exact", head: true }).eq("ok", false).gte("created_at", since);
+  return (count ?? 0) >= 5;
+}
+async function checkCode(a: string): Promise<"ok" | "bad" | "locked"> {
+  if (await codeLocked()) return "locked";
+  const ok = sameCode(a);
+  if (!ok) await db.from("coach_attempts").insert({ ok: false });
+  return ok ? "ok" : "bad";
+}
+
 function sameCode(a: string) {
   if (!CODE || typeof a !== "string" || a.length !== CODE.length) return false;
   let d = 0;
@@ -140,8 +154,16 @@ Deno.serve(async (req) => {
     const { data } = await db.from("coach_messages").select("stage_id").neq("body", "");
     return json({ stages: (data ?? []).map((r) => r.stage_id) });
   }
+  if (action === "time") return json({ now: Date.now() });
   if (action === "unlock") {
-    const stages = (Array.isArray(body.stages) ? body.stages : []).map(String).filter((s) => STAGE_RE.test(s)).slice(0, 20);
+    let stages = (Array.isArray(body.stages) ? body.stages : []).map(String).filter((s) => STAGE_RE.test(s)).slice(0, 20);
+    // Un message n'est livré que pour un palier dont le test réussi a été enregistré (ou en mode essai, avec le code coach)
+    const trial = typeof body.code === "string" && body.code && (await checkCode(body.code)) === "ok";
+    if (!trial && stages.length) {
+      const { data: ok } = await db.from("stage_unlocks").select("stage_id").in("stage_id", stages);
+      const set = new Set((ok ?? []).map((r) => r.stage_id));
+      stages = stages.filter((s) => set.has(s));
+    }
     if (!stages.length) return json({ messages: [] });
     const { data } = await db.from("coach_messages").select("stage_id, body, updated_at").in("stage_id", stages).neq("body", "");
     return json({ messages: data ?? [] });
@@ -154,6 +176,11 @@ Deno.serve(async (req) => {
     const { count } = await db.from("progress_events").select("id", { count: "exact", head: true }).gte("created_at", since);
     if ((count ?? 0) > 300) return json({ ok: false }, 429);
     await db.from("progress_events").insert({ kind, payload });
+    // Test de palier réussi : le message de Thibaut est mérité, même si le journal est vidé plus tard
+    const p = payload as Record<string, unknown>;
+    if (kind === "test" && p.passed === true && typeof p.stage_id === "string" && STAGE_RE.test(p.stage_id) && Date.now() >= Date.parse(UNLOCK)) {
+      await db.from("stage_unlocks").upsert({ stage_id: p.stage_id }, { onConflict: "stage_id", ignoreDuplicates: true });
+    }
     return json({ ok: true });
   }
 
@@ -162,11 +189,15 @@ Deno.serve(async (req) => {
     return json(w ? { id: w.id, body: w.body, created_at: w.created_at } : {});
   }
 
-  // --- Home Assistant : son code ne sert qu'à lire le suivi ---
-  if (action === "status" && (sameCode(String(body.code ?? "")) || (await haToken(String(body.code ?? ""))))) return json(await status());
+  // --- Home Assistant : son jeton ne sert qu'à lire le suivi (jamais bloqué) ---
+  if (action === "status" && (await haToken(String(body.code ?? "")))) return json(await status());
 
-  // --- Côté Thibaut (page coach) ---
-  if (!sameCode(String(body.code ?? ""))) return json({ error: "Code incorrect" }, 401);
+  // --- Côté Thibaut (page coach, mode essai) ---
+  const c = await checkCode(String(body.code ?? ""));
+  if (c === "locked") return json({ error: "Trop d'essais : réessaie dans 15 minutes" }, 429);
+  if (c === "bad") return json({ error: "Code incorrect" }, 401);
+  if (action === "check") return json({ ok: true });
+  if (action === "status") return json(await status());
   if (action === "admin_get") {
     const [m, e, w] = await Promise.all([
       db.from("coach_messages").select("stage_id, body, updated_at"),

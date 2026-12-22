@@ -15,6 +15,22 @@ if (SIM) {
     static now() { return RealDate.now() + window.__simOff; }
   };
 }
+// Mode essai, simulation, tests et ouverture anticipée : réservés à Thibaut, code coach vérifié par le serveur.
+// La page reste masquée tant que le serveur n'a pas confirmé le code de la session.
+const GATED = (() => { const q = new URLSearchParams(location.search); return SANDBOX || ["try", "gift", "skipgift"].some((k) => q.has(k)); })();
+if (GATED) {
+  document.documentElement.classList.add("gate");
+  const back = () => location.replace("coach.html?next=" + encodeURIComponent("./" + location.search + location.hash));
+  const code = sessionStorage.getItem("calldam.coach");
+  if (!code) { back(); throw new Error("Code coach requis"); }
+  fetch((CONFIG.analyseUrl || "").replace("analyse-posture", "coach"), {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${CONFIG.analyseKey}`, apikey: CONFIG.analyseKey },
+    body: JSON.stringify({ action: "check", code }),
+  }).then((r) => r.json().then((d) => ({ ok: r.ok && d.ok })))
+    .then(({ ok }) => { if (ok) document.documentElement.classList.remove("gate"); else { sessionStorage.removeItem("calldam.coach"); back(); } })
+    .catch(() => back());
+}
 const STORE_KEY = SIM ? "calldam.sim" : SANDBOX ? "calldam.sandbox" : "calldam.v2";
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -279,11 +295,11 @@ function completeSession(s, { feeling, repeat = false, results = null, certified
   save();
   checkBadges();
   logEvent(s.type === "T" ? "test" : s.type === "X" ? "express" : s.type === "R" ? "repos" : "seance",
-    { type: s.type, feeling, results: results || undefined, passed: entry.passed, certified: entry.certified || undefined, early: s.early || undefined, stage_num: s.stageIndex + 1, stage_title: s.stage.title,
+    { type: s.type, feeling, results: results || undefined, passed: entry.passed, stage_id: s.type === "T" ? s.stage.id : undefined, certified: entry.certified || undefined, early: s.early || undefined, stage_num: s.stageIndex + 1, stage_title: s.stage.title,
       reps: entry.reps ? Object.fromEntries(Object.entries(entry.reps).map(([k, e]) => [k, e.n])) : undefined,
       reps_total: entry.reps ? repsTotal(entry.reps) : undefined, reps_verified: entry.reps ? repsVerified(entry.reps) : undefined,
       posture: entry.posture ? entry.posture.pct : undefined, posture_kind: entry.posture ? entry.posture.kind : undefined });
-  if (outcome === "passed") syncMessages();
+  if (outcome === "passed") flushOutbox().then(syncMessages);
   return outcome;
 }
 
@@ -807,16 +823,42 @@ function snapshot() {
   try { snap.stage_title = STAGES[Math.min(state.pos.stage, STAGES.length - 1)].title; snap.next = todaySession().title; } catch {}
   return snap;
 }
+// Journal : chaque événement passe par une file d'attente gardée sur le téléphone, renvoyée dès que le réseau revient
+const OUTBOX = "calldam.outbox";
+let outboxP = null;
 function logEvent(kind, data = {}) {
   if (!COACH_URL || SANDBOX) return;
   try {
-    fetch(COACH_URL, {
-      method: "POST", keepalive: true,
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${CONFIG.analyseKey}`, apikey: CONFIG.analyseKey },
-      body: JSON.stringify({ action: "event", kind, data: { ...data, snap: snapshot() } }),
-    }).catch(() => {});
+    const q = JSON.parse(localStorage.getItem(OUTBOX) || "[]");
+    q.push({ kind, data: { ...data, snap: snapshot(), at: new Date().toISOString() } });
+    localStorage.setItem(OUTBOX, JSON.stringify(q.slice(-150)));
+  } catch {}
+  flushOutbox();
+}
+function flushOutbox() {
+  if (!COACH_URL || SANDBOX) return Promise.resolve();
+  if (outboxP) return outboxP.then(() => flushOutbox());
+  outboxP = sendOutbox().finally(() => { outboxP = null; });
+  return outboxP;
+}
+async function sendOutbox() {
+  try {
+    for (;;) {
+      const q = JSON.parse(localStorage.getItem(OUTBOX) || "[]");
+      if (!q.length) break;
+      const res = await fetch(COACH_URL, {
+        method: "POST", keepalive: true,
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${CONFIG.analyseKey}`, apikey: CONFIG.analyseKey },
+        body: JSON.stringify({ action: "event", kind: q[0].kind, data: q[0].data }),
+      });
+      if (!res.ok && res.status !== 400) break; // hors ligne ou serveur saturé : on réessaiera
+      const rest = JSON.parse(localStorage.getItem(OUTBOX) || "[]");
+      rest.shift();
+      localStorage.setItem(OUTBOX, JSON.stringify(rest));
+    }
   } catch {}
 }
+window.addEventListener("online", () => { flushOutbox().then(() => state.startedAt && syncMessages()); });
 const msgFrom = (id) => (id[0] === "w" && /^w\d+$/.test(id) ? "ton coach" : CONFIG.giftFrom);
 function msgTitle(id) {
   if (/^w\d+$/.test(id)) return "Le mot de la semaine";
@@ -829,7 +871,7 @@ async function syncMessages() {
     if (Array.isArray(t.stages)) state.teasers = t.stages;
     const want = [...STAGES.filter((s) => state.stagePassed[s.id]).map((s) => s.id)].filter((id) => state.teasers.includes(id));
     if (want.length) {
-      const u = await coachCall({ action: "unlock", stages: want });
+      const u = await coachCall({ action: "unlock", stages: want, ...(SANDBOX ? { code: sessionStorage.getItem("calldam.coach") || "" } : {}) });
       for (const m of u.messages || []) {
         const old = state.msgs[m.stage_id];
         if (!old || old.body !== m.body) state.msgs[m.stage_id] = { body: m.body, read: false };
@@ -1816,4 +1858,4 @@ document.addEventListener("visibilitychange", () => {
   }
 });
 render();
-if (state.startedAt) syncMessages();
+flushOutbox().finally(() => { if (state.startedAt) syncMessages(); });

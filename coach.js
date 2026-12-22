@@ -133,7 +133,7 @@ showTab();
 $("#go").onclick = async () => {
   code = $("#code").value.trim();
   $("#login-err").textContent = "";
-  try { await load(); sessionStorage.setItem(KEY, code); }
+  try { await load(); sessionStorage.setItem(KEY, code); goNext(); }
   catch (e) { $("#login-err").textContent = e.message; }
 };
 $("#code").addEventListener("keydown", (e) => { if (e.key === "Enter") $("#go").click(); });
@@ -143,4 +143,9 @@ $("#clear").onclick = async () => {
   load();
 };
 $("#logout").onclick = () => { sessionStorage.removeItem(KEY); location.reload(); };
-if (code) load().catch(() => { $("#login").hidden = false; });
+// Retour vers les Tests ou la simulation demandés avant la saisie du code
+function goNext() {
+  const n = new URLSearchParams(location.search).get("next");
+  if (n && /^\.\/\?[\w&=%.-]*(#[\w-]*)?$/.test(n)) location.replace(n);
+}
+if (code) load().then(goNext).catch(() => { sessionStorage.removeItem(KEY); code = ""; $("#login").hidden = false; });

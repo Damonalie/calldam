@@ -714,3 +714,4 @@ body.sandbox { --safe-t: calc(env(safe-area-inset-top, 0px) + 32px); }
 @media (max-height: 600px) { .lk-text { font-size: 1.1rem; } .lk-slots span { width: 40px; height: 46px; font-size: 1.5rem; } .lk-card { padding: .6dvh 6px; } .lk-n { width: 28px; height: 28px; } .padlock { max-height: 10dvh; } .lk-tile { width: 50px; height: 50px; } }
 .secret { -webkit-text-security: disc; text-security: disc; }
 @media (max-height: 600px) { .g-wrap:has(.cd-hint:nth-child(2)) .cd-box { max-height: 24dvh; } .g-wrap:has(.cd-hint:nth-child(3)) .cd-box { max-height: 17dvh; } }
+html.gate body { visibility: hidden; }

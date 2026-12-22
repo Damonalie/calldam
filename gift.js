@@ -19,10 +19,30 @@ function giftStep(step) {
   giftDraw();
 }
 
+// Heure du serveur : avancer l'horloge du téléphone n'ouvre pas le cadeau en avance
+let SRV_OFF = 0, srvChecked = false;
+const srvNow = () => Date.now() + SRV_OFF;
+async function syncServerTime(ms = 4000) {
+  try {
+    const t0 = Date.now();
+    const r = await coachCall({ action: "time" }, ms);
+    if (r && typeof r.now === "number") { SRV_OFF = r.now - Math.round((t0 + Date.now()) / 2); srvChecked = true; }
+  } catch {}
+  return srvChecked;
+}
 function giftShow() {
   const q = new URLSearchParams(location.search);
   if (q.has("skipgift")) { giftFinish(true); return; }
   if (countdownActive(q)) { drawCountdown(); return; }
+  // Le téléphone dit « c'est le 25 » mais le cadeau n'est pas commencé : on demande l'heure au serveur.
+  // Sans réponse en 4 s (pas de réseau), on fait confiance au téléphone pour ne jamais bloquer Damien.
+  if (!SANDBOX && !srvChecked && CONFIG.unlockAt && !state.startedAt && (gst().step || "ribbons") === "ribbons" && !q.has("gift")) {
+    document.body.classList.add("gifting");
+    GIFT.hidden = false;
+    GIFT.innerHTML = `<div class="g-wrap"><div class="g-stage"><div class="spinner"></div></div></div>`;
+    syncServerTime().finally(() => { srvChecked = true; giftShow(); });
+    return;
+  }
   if (GIFT_STEPS.includes(q.get("gift"))) gst().step = q.get("gift");
   if (!GIFT_STEPS.includes(gst().step)) gst().step = "ribbons";
   // Une analyse en cours ne survit pas à une fermeture de l'appli : on libère les boutons
@@ -226,7 +246,7 @@ let cdTimer = 0;
 function countdownActive(q) {
   if (q.get("try") === "countdown") return true;
   if ((SANDBOX && !SIM) || q.has("gift")) return false;
-  return CONFIG.unlockAt && Date.now() < new Date(CONFIG.unlockAt).getTime();
+  return CONFIG.unlockAt && srvNow() < new Date(CONFIG.unlockAt).getTime();
 }
 function drawCountdown() {
   giftClean();
@@ -237,7 +257,8 @@ function drawCountdown() {
   noelSetup();
   const forced = new URLSearchParams(location.search).get("try") === "countdown";
   const target = forced ? Date.now() + ((26 * 60 + 13) * 60 + 7) * 1000 : new Date(CONFIG.unlockAt).getTime();
-  const now = Date.now();
+  const now = srvNow();
+  if (!forced && !SANDBOX && !srvChecked) syncServerTime().then((ok) => { if (ok && $("#cd", GIFT)) drawCountdown(); });
   const hints = (CONFIG.hints || []).filter((h) => forced || now >= new Date(h.from).getTime());
   const next = (CONFIG.hints || []).find((h) => !forced && now < new Date(h.from).getTime());
   const fmtNext = next ? new Date(next.from).toLocaleString("fr-FR", { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Paris" }).replace(" à 00:00", "") : "";
@@ -252,7 +273,7 @@ function drawCountdown() {
   let jt = setTimeout(function ring() { if (audioCtx && audioCtx.state === "running") gsfx.jingle(); jt = setTimeout(ring, 3200); }, 2370);
   giftCleanup.push(() => clearTimeout(jt));
   const tick = () => {
-    const left = Math.max(0, target - Date.now());
+    const left = Math.max(0, target - (forced ? Date.now() : srvNow()));
     if (left <= 0 && !forced) { clearInterval(cdTimer); bell(84, 0, 1, 0.2); setTimeout(() => { GIFT.innerHTML = ""; giftShow(); }, 400); return; }
     const s = Math.floor(left / 1000);
     const parts = [Math.floor(s / 86400), Math.floor((s % 86400) / 3600), Math.floor((s % 3600) / 60), s % 60];
