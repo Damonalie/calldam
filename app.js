@@ -1085,7 +1085,7 @@ function programView() {
       })() : ""}
       <div class="row stage-row" style="align-items:center;margin:.8dvh 0">
         <div class="stage-fig">${figureSVG(EXERCISES[s.tests[s.tests.length - 1].ex].pose)}</div>
-        <div><p class="small" style="margin:0 0 .4dvh">${esc(s.goal)}</p><p class="small muted" style="margin:0">Test : ${crit}${s.photo ? " · photo" : ""}</p></div>
+        <div><p class="small" style="margin:0 0 .4dvh">${esc(s.goal)}</p><p class="small muted" style="margin:0">${s.next ? esc(s.next) : `Test : ${crit}`}${s.photo ? " Avec une photo." : ""}</p></div>
       </div>
       ${state.teasers.includes(s.id) ? (state.msgs[s.id]
         ? `<button class="teaser" data-msg="${s.id}">${icon("letter")} Relire le message de ${esc(CONFIG.giftFrom)}</button>`

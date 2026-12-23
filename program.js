@@ -124,6 +124,7 @@ const STAGES = [
   {
     id: "lsit", phase: 1, title: "L-sit", plannedWeeks: 2, photo: "lsit",
     goal: "Retrouver un L-sit propre et solide sur les parallettes.",
+    next: "Si tu tiens 20 s de L-sit, alors tu peux tenter la planche lean et le frog stand.",
     tests: [{ ex: "lsit", target: 20 }],
     weeks: [
       { A: [W, R("scap", 2, 10), H("lsit", 4, 10, 30), R("compression", 2, 8)],
@@ -137,6 +138,7 @@ const STAGES = [
   {
     id: "bases", phase: 1, title: "Bases de la planche", plannedWeeks: 2, photo: "lean",
     goal: "Porter le poids vers l'avant : planche lean 30 s et frog stand 20 s.",
+    next: "Si tu tiens 30 s de lean et 20 s de frog, alors tu peux tenter tes premiers tucks.",
     tests: [{ ex: "lean", target: 30 }, { ex: "frog", target: 20 }],
     weeks: [
       { A: [W, R("scap", 2, 12), H("lean", 4, 15, 30), H("frog", 3, 15, 30)],
@@ -150,6 +152,7 @@ const STAGES = [
   {
     id: "tuck1", phase: 1, title: "Premiers tucks", plannedWeeks: 2, photo: "tuck",
     goal: "Décoller les pieds : tuck planche 8 s, propre.",
+    next: "Si tu tiens 8 s de tuck, alors tu peux tenter le tuck solide.",
     tests: [{ ex: "tuck", target: 8 }],
     weeks: [
       { A: [W, H("lean", 2, 20), H("tuckAssist", 6, 5), H("hollow", 2, 25)],
@@ -163,6 +166,7 @@ const STAGES = [
   {
     id: "tuck2", phase: 1, title: "Tuck solide", plannedWeeks: 3, photo: null,
     goal: "Tenir le tuck planche 20 s, hanches à hauteur des épaules.",
+    next: "Si tu tiens 20 s de tuck, alors tu peux tenter l'advanced tuck.",
     tests: [{ ex: "tuck", target: 20 }],
     weeks: [
       { A: [W, H("lean", 2, 20), H("tuck", 5, 6, 30), R("pseudo", 2, 8, 30)],
@@ -179,6 +183,7 @@ const STAGES = [
   {
     id: "adv", phase: 1, title: "Advanced tuck", plannedWeeks: 4, photo: "adv",
     goal: "Dos plat : advanced tuck planche 10 s.",
+    next: "Si tu tiens 10 s d'advanced tuck, alors tu peux tenter une jambe tendue.",
     tests: [{ ex: "adv", target: 10 }],
     weeks: [
       { A: [W, H("tuck", 2, 15, 30), H("adv", 6, 3), R("pseudo", 2, 10, 30)],
@@ -199,6 +204,7 @@ const STAGES = [
   {
     id: "oneLeg", phase: 2, title: "Ouvrir les hanches", plannedWeeks: 4, photo: null,
     goal: "Advanced tuck 15 s et planche une jambe tendue 5 s.",
+    next: "Si tu tiens 15 s d'advanced tuck et 5 s sur une jambe, alors tu peux tenter le straddle.",
     tests: [{ ex: "adv", target: 15 }, { ex: "oneLeg", target: 5 }],
     weeks: [
       { A: [W, H("adv", 3, 8, 30), H("oneLeg", 4, 3), R("pseudo", 2, 10, 30)],
@@ -215,6 +221,7 @@ const STAGES = [
   {
     id: "straddle", phase: 2, title: "Straddle planche", plannedWeeks: 8, photo: "straddle",
     goal: "Straddle planche 5 s, jambes tendues.",
+    next: "Si tu tiens 5 s de straddle, alors tu peux tenter la full planche.",
     tests: [{ ex: "straddle", target: 5 }],
     weeks: [
       { A: [W, H("adv", 2, 12, 30), H("straddle", 6, 2), R("pseudo", 2, 12, 30)],
@@ -231,6 +238,7 @@ const STAGES = [
   {
     id: "full", phase: 2, title: "Full planche", plannedWeeks: 12, photo: "full",
     goal: "Full planche 5 s, jambes serrées.",
+    next: "Si tu tiens 5 s de full planche, alors tu as atteint le sommet.",
     tests: [{ ex: "full", target: 5 }],
     weeks: [
       { A: [W, H("straddle", 3, 5, 40), H("full", 6, 2), R("pseudo", 2, 12, 30)],
