@@ -329,7 +329,7 @@ function drawCountdown() {
   const hints = (CONFIG.hints || []).filter((h) => forced || now >= new Date(h.from).getTime());
   const next = (CONFIG.hints || []).find((h) => !forced && now < new Date(h.from).getTime());
   const fmtNext = next ? new Date(next.from).toLocaleString("fr-FR", { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Paris" }).replace(" à 00:00", "") : "";
-  giftFrame(`Pour ${esc(CONFIG.name)}`, "Patience… ce cadeau s'ouvre le 25 décembre à minuit.",
+  giftFrame(`Pour ${esc(CONFIG.name)}`, "Patience… ce cadeau s'ouvre le 24 décembre à 23 h 30.",
     `<div class="cd-wrap"><div class="box-holder cd-box">${boxSVG()}</div>
       <div class="cd-clock" id="cd">${["jours", "heures", "min", "s"].map((u) => `<div><b>--</b><span>${u}</span></div>`).join("")}</div></div>`,
     `<div class="cd-hints">${hints.length ? hints.map((h, i) => `<p class="cd-hint"><span>Indice ${i + 1}</span>${esc(h.text)}</p>`).join("") : ""}

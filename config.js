@@ -10,11 +10,11 @@ const CONFIG = {
   giftFrom: "Thibaut",
 
   // Avant cette date, la page n'affiche qu'un compte à rebours (le mode essai l'ignore).
-  unlockAt: "2026-12-25T00:00:00+01:00",
+  unlockAt: "2026-12-24T23:30:00+01:00",
   // Indices mystère : chacun s'affiche à partir de sa date.
   hints: [
     { from: "2026-12-23T00:00:00+01:00", text: "Il te faudra de la force dans les poignets…" },
     { from: "2026-12-24T00:00:00+01:00", text: "Bientôt, ton corps va apprendre à flotter au-dessus du sol." },
-    { from: "2026-12-24T18:00:00+01:00", text: "À minuit, tout s'ouvre. Garde un peu d'énergie pour 5 pompes." },
+    { from: "2026-12-24T18:00:00+01:00", text: "À 23 h 30, tout s'ouvre. Garde un peu d'énergie pour 5 pompes." },
   ],
 };
