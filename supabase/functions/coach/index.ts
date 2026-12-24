@@ -18,8 +18,8 @@ const STAGE_RE = /^[a-zA-Z0-9_]{1,20}$/;
 const anthropic = new Anthropic({ apiKey: Deno.env.get("ANTHROPIC_API_KEY") });
 const WEEK = 7 * 24 * 3600 * 1000;
 const SESSION_KINDS = ["seance", "test", "express", "repos"];
-// Ouverture du cadeau : avant cette date, tout ce qui est dans le journal vient des essais de Thibaut
-const UNLOCK = "2026-12-24T23:00:00.000Z";
+// Ouverture du cadeau : avant cette heure (24 déc. 23 h 30 à Paris), tout ce qui est dans le journal vient des essais de Thibaut
+const UNLOCK = "2026-12-24T22:30:00.000Z";
 const parisDay = (d: Date) => d.toLocaleDateString("fr-CA", { timeZone: "Europe/Paris" });
 
 type Ev = { id?: number; created_at: string; kind: string; payload: Record<string, any> };
